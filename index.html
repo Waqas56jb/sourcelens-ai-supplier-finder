@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SourceLens — find the factory behind any product</title>
+<meta name="description" content="Upload a product photo and see the closest matching factories on 1688, Alibaba, Made-in-China and Global Sources, with wholesale price, MOQ and direct contact.">
+<meta name="theme-color" content="#F3EFE8">
+<meta property="og:title" content="SourceLens — find the factory behind any product">
+<meta property="og:description" content="One product photo in. The closest factories out, with price, MOQ and a person to message.">
+<meta property="og:type" content="website">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/src/landing/landing.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" id="nav">
+  <a class="logo" href="#top" aria-label="SourceLens, back to top"><i data-ic="scan-search"></i><span>SourceLens</span></a>
+  <nav aria-label="Main">
+    <a href="#how">How it works</a><a href="#try">Try it</a><a href="#details">What you get</a><a href="#who">Who it's for</a><a href="#faq">FAQ</a>
+  </nav>
+  <a class="btn o sm" href="app.html">Open app</a>
+  <button class="ib menu" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="mobile"><span></span><span></span></button>
+  <div class="mobile" id="mobile" hidden>
+    <a href="#how">How it works</a><a href="#try">Try it</a><a href="#details">What you get</a><a href="#who">Who it's for</a><a href="#faq">FAQ</a>
+  </div>
+</header>
+
+<main id="main">
+  <!-- Product on a podium, scanned into a globe -->
+  <section class="stage" id="top">
+    <div class="panel" id="panel">
+      <div class="sun" id="sun"></div>
+      <img class="fallback" src="/products/hero.webp" alt="" hidden>
+      <canvas id="gl" aria-hidden="true"></canvas>
+      <div class="pin-label" id="pinlabel" aria-hidden="true"><span></span></div>
+
+      <div class="hero" id="hero">
+        <div class="hero-copy">
+          <h1>Find the <em>factory</em> behind any product</h1>
+          <p>Upload one photo. SourceLens searches four wholesale marketplaces and ranks the closest factories by match, price and minimum order.</p>
+          <div class="r wrap">
+            <button class="slide" data-pick><i data-ic="camera"></i><span>Upload a photo</span><em data-ic="chevrons-right"></em></button>
+            <a class="btn w" href="#try">Try a sample</a>
+          </div>
+        </div>
+        <div class="chips" id="chips" role="group" aria-label="Choose a product to view in 3D"></div>
+      </div>
+
+      <div class="world" id="world">
+        <div class="world-copy">
+          <h2>One photo.<br><em>Nine</em> factory cities.</h2>
+          <p>Each match comes with the city it ships from, so you know where your product is really made.</p>
+        </div>
+        <ol class="cities" id="cities"></ol>
+        <span class="pill d2 demo">Demo data</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="how wrapx" id="how">
+    <div class="head"><h2 class="big">From a photo to a conversation</h2><p>You take the picture. SourceLens does the looking.</p></div>
+    <div class="stack">
+      <article class="step pe">
+        <div class="txt"><span class="num">1</span><h3>Photograph the product</h3><p>A phone picture, a screenshot or a catalogue image all work. One clear product in the frame gives the sharpest result.</p></div>
+        <div class="pic"><img src="/photos/phone.webp" alt="A phone held up to photograph a drinks can" loading="lazy"><span class="frame" aria-hidden="true"></span></div>
+      </article>
+      <article class="step dk">
+        <div class="txt"><span class="num">2</span><h3>AI reads it and searches</h3><p>It picks out material, shape and hardware, then compares those details with listings on 1688, Alibaba, Made-in-China and Global Sources.</p></div>
+        <div class="pic"><img src="/photos/shelves.webp" alt="Clay teapots and vases sorted into wooden shelves" loading="lazy"><div class="hits" id="hits" aria-hidden="true"></div></div>
+      </article>
+      <article class="step or">
+        <div class="txt"><span class="num">3</span><h3>Message the factory</h3><p>Open a match to see price tiers, lead time and a named sales contact. Write in English or Chinese, straight from the app.</p></div>
+        <div class="pic"><img src="/photos/seller.webp" alt="A shop owner checking her phone beside packed boxes" loading="lazy">
+          <div class="bubs" aria-hidden="true"><span class="bub me">Can you send a sample?</span><span class="bub it">Yes. It ships in 3 days.</span></div></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="lensx wrapx" id="look">
+    <div class="lens-pic" id="lenspic">
+      <img src="/photos/tote.webp" alt="An orange textured leather tote bag beside spools of red and yellow thread">
+      <div class="glass" id="glass" aria-hidden="true"></div>
+      <span class="pill gd hint">Move the lens</span>
+    </div>
+    <div class="lens-copy">
+      <h2 class="big">It notices what a buyer would</h2>
+      <p>The texture, the handles, the thread. These are the details that separate the right factory from one that sells something similar.</p>
+      <ul class="spots" id="spots"></ul>
+    </div>
+  </section>
+
+  <section class="try" id="try">
+    <div class="wrapx">
+      <div class="head"><h2 class="big">Try it on a <em>sample</em></h2><span class="pill d2">Demo data</span></div>
+      <div class="picker" id="picker" role="group" aria-label="Sample products"></div>
+      <div class="bench">
+        <div class="shot" id="shot"><img alt=""><div class="beam"></div><div class="bar gd"><div><small>Detected</small><h3></h3></div><span class="pill o"></span></div></div>
+        <div class="found">
+          <div class="found-top"><div id="conf"></div><div><b id="fcount"></b><span id="ffrom"></span><div class="attrs" id="attrs"></div></div></div>
+          <div class="rows" id="rows"></div>
+          <a class="slide o" id="openall"><i data-ic="layout-grid"></i><span>See all nine factories</span><em data-ic="chevrons-right"></em></a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="details wrapx" id="details">
+    <div class="head"><h2 class="big wide">Everything you need to ask for a quote</h2></div>
+    <div class="bento">
+      <div class="cell calc">
+        <div class="r sp"><h3>Price at your quantity</h3><span class="pill d2">Ceramic mug, demo data</span></div>
+        <div class="calc-num"><b id="unit"></b><span>per piece</span></div>
+        <label class="rng"><span class="sr">Quantity</span><input type="range" id="qty" min="0" max="100" value="38"></label>
+        <div class="calc-foot"><div><small>Quantity</small><b id="q"></b></div><div><small>Order total</small><b id="total"></b></div><div><small>Price tier</small><b id="tier"></b></div></div>
+      </div>
+      <div class="cell talk">
+        <div class="r sp wrap"><h3>Write in their language</h3><button class="pill k" id="lang"></button></div>
+        <div class="talkbox" id="talk" aria-live="polite"></div>
+      </div>
+      <div class="cell photo"><img src="/photos/parcels.webp" alt="Cardboard cartons stacked against a warehouse wall" loading="lazy"><div class="bar gd"><h3>Minimum order and lead time, up front</h3><div class="r"><span class="pill">100 pcs</span><span class="pill o">12 days</span></div></div></div>
+      <div class="cell contact">
+        <h3>A person, not a form</h3>
+        <p>Every factory lists a sales contact with phone, email and WeChat.</p>
+        <div class="who" id="contact"></div>
+      </div>
+      <div class="cell verified"><i data-ic="badge-check" data-s="44"></i><h3>Filter to verified suppliers</h3><p>Hide everyone the marketplace hasn't checked.</p></div>
+    </div>
+  </section>
+
+  <section class="floor" id="floor">
+    <div class="floor-pic"><img src="/photos/robots.webp" alt="Orange robot arms working along a factory production line" loading="lazy"><h2>Every product starts on a floor like this.</h2></div>
+  </section>
+
+  <section class="cats" id="cats">
+    <div class="cats-in">
+      <div class="cats-head"><h2 class="big">If you can photograph it, you can source it</h2><p>Start with one of these, or bring your own.</p></div>
+      <div class="rail" id="rail"></div>
+    </div>
+  </section>
+
+  <section class="who-sec wrapx" id="who">
+    <div class="head"><h2 class="big wide">Made for people who buy before they sell</h2></div>
+    <div class="acc" id="acc"></div>
+  </section>
+
+  <section class="faq wrapx" id="faq">
+    <h2 class="big">Good questions</h2>
+    <div class="qs">
+      <details open><summary>Will it find the exact factory that made my product?</summary><p>Not always. SourceLens ranks the closest matches it can find, and the match score shows how close each one is. Ask for a sample before you commit to an order.</p></details>
+      <details><summary>Which marketplaces does it search?</summary><p>1688, Alibaba, Made-in-China and Global Sources. You can filter results down to any one of them.</p></details>
+      <details><summary>What kind of photo works best?</summary><p>One product, well lit, filling most of the frame. JPG and PNG both work, and so do screenshots.</p></details>
+      <details><summary>Do I need to speak Chinese?</summary><p>No. The message templates for price, minimum order and samples come in English and Chinese, and you can switch between them with one tap.</p></details>
+      <details><summary>Are the factories on this page real?</summary><p>No. The factories, prices and contacts shown here are demo data, so you can see how results will look.</p></details>
+    </div>
+  </section>
+
+  <section class="cta" id="start">
+    <div class="cta-in">
+      <h2>What are you trying to source?</h2>
+      <div class="drop" id="drop" data-pick role="button" tabindex="0"><div class="th" data-ic="image-up" data-s="30"></div><div class="grow"><h3>Drop a product photo</h3><span>or tap to browse</span></div><div class="ib o" data-ic="arrow-up"></div></div>
+      <div class="parade" id="parade" aria-hidden="true"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot wrapx">
+  <a class="logo" href="#top"><i data-ic="scan-search"></i><span>SourceLens</span></a>
+  <nav aria-label="Footer"><a href="#how">How it works</a><a href="#try">Try it</a><a href="#details">What you get</a><a href="#faq">FAQ</a><a href="app.html">Open app</a></nav>
+  <p>Photos from <a href="https://unsplash.com">Unsplash</a>. Factory listings shown here are demo data.</p>
+</footer>
+
+<input type="file" id="file" accept="image/*" aria-label="Product photo" hidden>
+<div id="toast" role="status"></div>
+<script type="module" src="/src/landing/main.js"></script>
+</body>
+</html>
