@@ -3,3 +3,9 @@ dist
 *.local
 
 .vercel
+
+# secrets: only .env.example may be committed
+.env
+.env.*
+!.env.example
+supabase/.temp

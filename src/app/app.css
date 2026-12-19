@@ -19,7 +19,7 @@ h3{font-size:17px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
 main{min-width:0;padding:18px 28px 40px 10px;display:flex;flex-direction:column;gap:18px}
 .top{display:flex;align-items:center;gap:12px;height:56px}.top .ttl{font-size:20px;font-weight:700;letter-spacing:-.02em}
 .ib{width:48px;height:48px;border-radius:50%;background:#fff;display:grid;place-items:center;flex:none;transition:.2s}.ib:hover{transform:translateY(-2px)}.ib.o{background:var(--or);color:#fff}.ib.k{background:var(--dark);color:#fff}.ib.s{width:38px;height:38px}.ib.on{background:var(--or);color:#fff}
-.av{width:48px;height:48px;border-radius:50%;background:var(--or);color:#fff;display:grid;place-items:center;font-weight:700;font-size:18px;flex:none}
+.av{border:0;cursor:pointer;width:48px;height:48px;border-radius:50%;background:var(--or);color:#fff;display:grid;place-items:center;font-weight:700;font-size:18px;flex:none}
 .gl{background:rgba(255,255,255,.22)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.36);color:#fff!important}
 .gd{background:rgba(28,22,18,.46)!important;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.16);color:#fff!important}
 .pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border-radius:99px;font-size:12.5px;font-weight:700;white-space:nowrap;background:#fff;color:var(--ink);flex:none}

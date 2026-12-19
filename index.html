@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>SourceLens — find the factory behind any product</title>
-<meta name="description" content="Upload a product photo and see the closest matching factories on 1688, Alibaba, Made-in-China and Global Sources, with wholesale price, MOQ and direct contact.">
+<title>SourceLens — find the supplier for any product</title>
+<meta name="description" content="Upload a product photo and see the closest matching factories on 1688, Alibaba, Made-in-China and Global Sources, with wholesale price, MOQ and a contact link.">
 <meta name="theme-color" content="#F3EFE8">
-<meta property="og:title" content="SourceLens — find the factory behind any product">
-<meta property="og:description" content="One product photo in. The closest factories out, with price, MOQ and a person to message.">
+<meta property="og:title" content="SourceLens — find the supplier for any product">
+<meta property="og:description" content="One product photo in. The closest factories out, with price, MOQ and a link to contact the seller.">
 <meta property="og:type" content="website">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -39,7 +39,7 @@
 
       <div class="hero" id="hero">
         <div class="hero-copy">
-          <h1>Find the <em>factory</em> behind any product</h1>
+          <h1>Find the <em>supplier</em> for any product</h1>
           <p>Upload one photo. SourceLens searches four wholesale marketplaces and ranks the closest factories by match, price and minimum order.</p>
           <div class="r wrap">
             <button class="slide" data-pick><i data-ic="camera"></i><span>Upload a photo</span><em data-ic="chevrons-right"></em></button>
@@ -55,7 +55,6 @@
           <p>Each match comes with the city it ships from, so you know where your product is really made.</p>
         </div>
         <ol class="cities" id="cities"></ol>
-        <span class="pill d2 demo">Demo data</span>
       </div>
     </div>
   </section>
@@ -72,7 +71,7 @@
         <div class="pic"><img src="/photos/shelves.webp" alt="Clay teapots and vases sorted into wooden shelves" loading="lazy"><div class="hits" id="hits" aria-hidden="true"></div></div>
       </article>
       <article class="step or">
-        <div class="txt"><span class="num">3</span><h3>Message the factory</h3><p>Open a match to see price tiers, lead time and a named sales contact. Write in English or Chinese, straight from the app.</p></div>
+        <div class="txt"><span class="num">3</span><h3>Message the factory</h3><p>Open a match to see price tiers, lead time and the marketplace contact link. Prepare your message in English or Chinese, then send it on the marketplace.</p></div>
         <div class="pic"><img src="/photos/seller.webp" alt="A shop owner checking her phone beside packed boxes" loading="lazy">
           <div class="bubs" aria-hidden="true"><span class="bub me">Can you send a sample?</span><span class="bub it">Yes. It ships in 3 days.</span></div></div>
       </article>
@@ -94,14 +93,14 @@
 
   <section class="try" id="try">
     <div class="wrapx">
-      <div class="head"><h2 class="big">Try it on a <em>sample</em></h2><span class="pill d2">Demo data</span></div>
+      <div class="head"><h2 class="big">Try it on a <em>sample</em></h2></div>
       <div class="picker" id="picker" role="group" aria-label="Sample products"></div>
       <div class="bench">
         <div class="shot" id="shot"><img alt=""><div class="beam"></div><div class="bar gd"><div><small>Detected</small><h3></h3></div><span class="pill o"></span></div></div>
         <div class="found">
           <div class="found-top"><div id="conf"></div><div><b id="fcount"></b><span id="ffrom"></span><div class="attrs" id="attrs"></div></div></div>
           <div class="rows" id="rows"></div>
-          <a class="slide o" id="openall"><i data-ic="layout-grid"></i><span>See all nine factories</span><em data-ic="chevrons-right"></em></a>
+          <a class="slide o" id="openall"><i data-ic="layout-grid"></i><span>Run this sample in the app</span><em data-ic="chevrons-right"></em></a>
         </div>
       </div>
     </div>
@@ -111,7 +110,7 @@
     <div class="head"><h2 class="big wide">Everything you need to ask for a quote</h2></div>
     <div class="bento">
       <div class="cell calc">
-        <div class="r sp"><h3>Price at your quantity</h3><span class="pill d2">Ceramic mug, demo data</span></div>
+        <div class="r sp"><h3>Price at your quantity</h3><span class="pill d2">Ceramic mug</span></div>
         <div class="calc-num"><b id="unit"></b><span>per piece</span></div>
         <label class="rng"><span class="sr">Quantity</span><input type="range" id="qty" min="0" max="100" value="38"></label>
         <div class="calc-foot"><div><small>Quantity</small><b id="q"></b></div><div><small>Order total</small><b id="total"></b></div><div><small>Price tier</small><b id="tier"></b></div></div>
@@ -122,8 +121,8 @@
       </div>
       <div class="cell photo"><img src="/photos/parcels.webp" alt="Cardboard cartons stacked against a warehouse wall" loading="lazy"><div class="bar gd"><h3>Minimum order and lead time, up front</h3><div class="r"><span class="pill">100 pcs</span><span class="pill o">12 days</span></div></div></div>
       <div class="cell contact">
-        <h3>A person, not a form</h3>
-        <p>Every factory lists a sales contact with phone, email and WeChat.</p>
+        <h3>A clear way to reach them</h3>
+        <p>You contact suppliers through their marketplace contact link. Phone or email are shown only when the supplier publishes them.</p>
         <div class="who" id="contact"></div>
       </div>
       <div class="cell verified"><i data-ic="badge-check" data-s="44"></i><h3>Filter to verified suppliers</h3><p>Hide everyone the marketplace hasn't checked.</p></div>

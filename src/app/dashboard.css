@@ -150,7 +150,7 @@ main{max-width:1560px;width:100%}
  .slide span{white-space:nowrap}
 }
 @media(max-width:350px){
- .sc{grid-template-columns:92px minmax(0,1fr);gap:10px}.sc .btn{padding:0 8px}.sc .g{display:none}
+ .sc{grid-template-columns:92px minmax(0,1fr);gap:10px}.sc .btn{padding:0 8px}.sc .tp .pill{padding:0 8px;font-size:11px}.sc .tp .pill svg{display:none}
  .hd [data-sup]{display:none}
  .top .ib,.top .av{width:42px;height:42px}.top .ttl{font-size:18px}
  #sheet .slide em{display:none}.hd [data-act=lang]{padding:0 11px}
@@ -163,4 +163,46 @@ main{max-width:1560px;width:100%}
  .in-thread .top{display:none}.bk{display:grid}.chat.open .thread{height:calc(100dvh - 22px)}.in-thread .tpl{display:none}.in-thread .thread .hd{padding:6px 10px}.in-thread .thread .th{width:38px;height:38px;border-radius:14px}.in-thread .inp{height:50px;margin-bottom:8px}.in-thread .inp .ib{width:40px;height:40px}
  #sheet .im{aspect-ratio:auto;height:46vh}#sheet .slide{height:52px}#sheet .slide i{width:40px;height:40px}#sheet .ft .ib{width:52px!important;height:52px!important}
  .drop .s{display:none}
+}
+
+/* login */
+#login{display:none;min-height:100vh;min-height:100dvh;place-items:center;padding:20px}
+.locked #login{display:grid}.locked #app,.boot #app{display:none!important}
+#login .card{width:min(420px,100%);padding:26px;display:flex;flex-direction:column;gap:16px;animation:up .5s cubic-bezier(.2,.8,.2,1) both}
+#login .logo{color:inherit;text-decoration:none;padding:0 0 10px}
+#login label{display:flex;flex-direction:column;gap:8px}
+#login input{height:56px;border:0;border-radius:99px;background:var(--bg);padding:0 22px;font-weight:600;font-size:16px}
+#login .slide{margin-top:4px}#login .slide:disabled{opacity:.5;cursor:default}
+.err{color:#B23A06;font-weight:600}.err:empty{display:none}
+
+/* live listings: photo over a neutral placeholder */
+.ph0{background-color:#E6DFD4;color:#A79F92}
+.im.ph0{color:#fff}.im.ph0>svg{position:absolute;left:50%;top:50%;translate:-50% -50%;color:#A79F92}
+.im.ph0>*:not(svg):not(.pi){position:relative;z-index:1}
+.pi{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.th.ph0{position:relative;overflow:hidden}
+.ns{color:var(--mut);font-weight:600;font-size:14px;letter-spacing:0;white-space:normal;line-height:1.2}.card.dk .ns{color:#A39D94}
+.stat b .ns{font-size:16px}
+.sc .bd .tags{gap:6px}.tags .pill{height:28px;padding:0 10px;font-size:11.5px}.pill.g{color:#6B645A}
+.sc .tg{gap:4px}.price small{white-space:nowrap}.price.pb{font-size:26px;padding:4px 0}.card.dk .price small{color:#A39D94}
+.note{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.note .grow{min-width:200px}.note h3+p{margin-top:4px}
+.links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}.links a,#sheet a{color:inherit;text-decoration:none}
+#sheet a b{font-weight:700}.ttl2{padding:2px 8px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.full{grid-column:1/-1}.wait{padding:60px 20px;display:grid;place-items:center}.wait .stp.on{color:var(--ink)}
+.clip{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:0!important;border-bottom:18px solid #fff}
+.note-in{width:100%;max-width:340px;margin-top:8px;height:38px;border:0;border-radius:99px;background:var(--bg);padding:0 14px;font-weight:500;font-size:14px}
+.left-m{display:none}
+.hint{text-align:center;padding:0 10px 6px}
+.inp.area{height:auto;border-radius:26px;padding:12px 18px}.inp textarea{flex:1;border:0;background:none;outline:0;resize:none;min-width:0;line-height:1.4}.inp.area:focus-within{outline:3px solid var(--or);outline-offset:2px}
+.sends{display:flex;gap:8px;padding:0 10px 12px;flex-wrap:wrap}.tpl .pill:disabled{opacity:.5}
+@media(min-width:981px){.filters{flex-wrap:wrap}}
+@media(max-width:980px){.left-m:not([hidden]){display:inline-flex}}
+@media(max-width:620px){
+ .sc .tg{flex-direction:column;align-items:flex-start}.sc .bd .tags{flex-wrap:wrap}
+ .sends .btn{flex:1 1 auto;padding:0 14px}.grpc .nm .note-in{max-width:none;width:calc(100% + 104px)}
+}
+@media(max-width:350px){.top .left-m{padding:0 10px}.top{gap:8px}}
+/* sideways there is no room for a fixed panel, so the page scrolls instead */
+@media(max-height:500px) and (max-width:980px){
+ .chat.open .thread{height:auto}.in-thread .tpl{display:flex}.in-thread .inp.area{height:auto}.in-thread .msgs{max-height:60vh}
 }

@@ -108,7 +108,6 @@ em { font-style: normal; color: var(--or) }
 .cities button::after { content: ""; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: #47474c; transition: .3s }
 .cities button:hover, .cities .on { color: #fff }
 .cities .on::after { background: var(--or); box-shadow: 0 0 0 5px rgba(255, 106, 38, .25) }
-.demo { position: absolute; right: 28px; bottom: 28px }
 .pin-label { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity .3s; pointer-events: none }
 .pin-label span { position: absolute; left: 14px; top: -50px; background: #fff; border-radius: 99px; padding: 7px 15px; font-weight: 700; font-size: 14.5px; white-space: nowrap }
 
@@ -317,7 +316,6 @@ details p { padding: 0 70px 28px 0; font-size: 18px; color: var(--mut); max-widt
   .world p { display: none }
   .cities { width: 100%; grid-template-columns: repeat(3, 1fr); gap: 0 14px }
   .cities button { font-size: 15px; padding: 9px 0 }
-  .demo { right: auto; left: 22px; bottom: 22px }
   .fallback { width: 100%; height: 45% }
 }
 /* short phones, such as an iPhone with Safari's toolbars showing */
@@ -381,4 +379,16 @@ details p { padding: 0 70px 28px 0; font-size: 18px; color: var(--mut); max-widt
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important }
+}
+
+/* the narrowest phones, 320 to 350px */
+@media (max-width: 350px) {
+  .nav .logo { font-size: 16px; gap: 6px }
+  .nav .logo i { width: 32px; height: 32px }
+  .nav .btn { height: 38px; padding: 0 11px; font-size: 13px; margin-right: 6px }
+  .nav .menu { width: 38px; height: 38px }
+  .hero .r { gap: 6px }
+  .slide em { display: none }
+  .hero .slide, .hero .btn { font-size: 14px }
+  .hero .btn { padding: 0 12px }
 }
