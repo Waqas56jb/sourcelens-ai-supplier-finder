@@ -217,7 +217,7 @@ function showSample(id, animate = true) {
   $('#fcount').textContent = `${list.length} factories`
   $('#ffrom').textContent = `from ${money(list[0].lo)}`
   $('#attrs').innerHTML = p.attrs.map((a) => `<span class="pill">${a}</span>`).join('')
-  $('#rows').innerHTML = list.slice(0, 3).map((s) => `<a class="row" href="app.html?sample=${id}&factory=${s.id}"><img src="products/${s.img}.webp" alt="" width="74" height="74"><div><b>${s.name}</b><small>${s.plat} · MOQ ${s.moq} · ${s.lead} days</small></div>${gauge(Math.round(s.match / 10), 10, 62, `<span style="font-size:15px">${s.match}</span>`, 6, '#E9E2D7')}<div class="pr">${money(s.lo)}<small>per piece</small></div></a>`).join('')
+  $('#rows').innerHTML = list.slice(0, 3).map((s) => `<a class="row" href="app.html?sample=${id}"><img src="products/${s.img}.webp" alt="" width="74" height="74"><div><b>${s.name}</b><small>${s.plat} · MOQ ${s.moq} · ${s.lead} days</small></div>${gauge(Math.round(s.match / 10), 10, 62, `<span style="font-size:15px">${s.match}</span>`, 6, '#E9E2D7')}<div class="pr">${money(s.lo)}<small>per piece</small></div></a>`).join('')
   $('#openall').href = `app.html?sample=${id}`
   if (animate && !reduced) {
     gsap.fromTo('.beam', { y: -140 }, { y: shot.clientHeight + 10, duration: 1.1, ease: 'power1.inOut', overwrite: true })
@@ -244,7 +244,7 @@ ScrollTrigger.create({ trigger: '.bench', start: 'top 60%', once: true, onEnter:
   }
   input.oninput = calc
   calc()
-  $('#contact').innerHTML = [['user', `${s.person}, sales`], ['phone', s.phone], ['mail', s.email], ['message-circle', s.wechat]].map(([i, t]) => `<div><i>${ic(i, 20)}</i><span>${t}</span></div>`).join('')
+  $('#contact').innerHTML = [['external-link', 'Contact on the marketplace'], ['phone', 'Phone, if published'], ['mail', 'Email, if published']].map(([i, t]) => `<div><i>${ic(i, 20)}</i><span>${t}</span></div>`).join('')
 }
 
 /* ---------- bilingual messages ---------- */

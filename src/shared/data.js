@@ -5,7 +5,7 @@ export const ic=(n,s=20,w=2)=>(ICO[n]||'').replace(/width="24"/,`width="${s}"`).
 export const imgUrl=n=>/^[a-z]+(_[a-z]+)?$/.test(n)?`products/${n}.webp`:n;
 export const bg=n=>`background-image:url(${imgUrl(n)})`;
 
-/* Demo data: swap this module for API calls when the backend is ready. */
+/* PRODUCTS also names the app's sample tiles. The factories below are demo data for the landing page only; the app never shows them. */
 export const PRODUCTS=[
  {id:'bag',short:'Handbag',name:'Structured handbag',cat:'Bags',attrs:['PU leather','Two-tone','Top handle','Metal clasp'],conf:94,base:3.2,suf:'Leather Goods Factory'},
  {id:'headphones',short:'Headphones',name:'Over-ear headphones',cat:'Electronics',attrs:['Wireless','Foldable','Soft cushions','ABS shell'],conf:91,base:6.4,suf:'Audio Technology Co.'},

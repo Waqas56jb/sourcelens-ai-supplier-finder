@@ -1,132 +1,269 @@
 import '@fontsource-variable/urbanist'
 import './app.css'
 import './dashboard.css'
-import {PRODUCTS,ALL,byId,money,gauge,ic,bg} from '../shared/data.js'
+import {PRODUCTS,gauge,ic,bg} from '../shared/data.js'
+import {api,start,login,logout} from './api.js'
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e.dataset.s||20));
-/* ---------------- mock data (everything below is demo data) ---------------- */
-const S={view:'home',pid:null,photo:null,plat:'All',verified:false,sort:'match',saved:new Set([ALL.mug[0].id,ALL.mug[1].id,ALL.mug[4].id,ALL.bag[0].id,ALL.bag[1].id]),chat:null,
- history:[{pid:'mug',short:'Mug',when:'Yesterday'},{pid:'headphones',short:'Headphones',when:'2 days ago'},{pid:'lamp',short:'Lamp',when:'Last week'}],
- chats:{[ALL.mug[0].id]:[{me:1,t:'Hello, I am interested in this mug. What is your price for 500 pcs?',h:'Yesterday'},{me:0,t:'Hello! For 500 pcs the price is $0.99 per piece. Sample is available.',h:'Yesterday'}],
-  [ALL.headphones[1].id]:[{me:1,t:'Hello, what is your minimum order quantity and lead time?',h:'2 days ago'},{me:0,t:'Hello! MOQ is 50 pcs, and lead time is 15 days.',h:'2 days ago'}],
-  [ALL.lamp[4].id]:[{me:1,t:'Hello, can you send a sample?',h:'Last week'},{me:0,t:'Hello! Yes, I can send one. Which shade colour do you need?',h:'Last week'}]}};
+/* ---------------- state ----------------
+   res      the open search: {search, results, links, notice, cheapest_key, best_key, ...}
+   latest   the newest search, shown on Home
+   sup      every supplier seen, by key, so the drawer opens from any view
+   saved    Map of supplier key -> saved row {id, supplier, note} */
+const fresh=()=>({view:'home',res:null,latest:null,searches:[],saved:new Map(),msgs:[],email:'',test:null,sup:new Map(),usage:null,loading:true,err:null,retry:null,
+ plat:'All',flags:new Set(),cat:'All',dropFirst:false,sort:'price',chat:null,text:'',lang:'en',busy:false,open:null});
+let S=fresh();
+const FLAGS=[['dropshipping','Dropshipping (no MOQ)','truck'],['small_orders','Small orders','package'],['private_label','Private label','sparkles'],['direct_shipping','Direct shipping','map-pin'],['verified','Verified','badge-check'],['maker','Manufacturers only','factory']];
+const PLATS=['1688','Alibaba','Made-in-China','Global Sources'];
+const TYPES={manufacturer:'Manufacturer',trading_company:'Wholesaler',dropshipper:'Dropshipper'};
 /* ---------------- helpers ---------------- */
+/* Listing text comes from other websites, so everything printed goes through esc(). */
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const link=u=>/^https:\/\//.test(u||'')?esc(u):'';
+const photo=u=>u?`background-image:url('${esc(u.replace(/['()\\\s]/g,c=>'%'+c.charCodeAt(0).toString(16)))}')`:'';
 const pill=(t,c='',i)=>`<span class="pill ${c}">${i?ic(i,14,2.4):''}${t}</span>`;
-let tt;function toast(t,i='check'){const e=$('#toast');e.innerHTML=ic(i,16,2.6)+t;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2200)}
+const NS='<span class="ns">Not specified</span>';
+const SIGN={USD:'$',CNY:'¥',EUR:'€'};
+const num=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=(n,c='USD')=>(SIGN[c]||(c?c+' ':''))+num(n);
+const range=(a,b,c)=>b==null||num(a)===num(b)?money(a,c):`${money(a,c)} – ${num(b)}`;
+/* Original currency first, USD beside it when the listing uses another one. */
+const price=s=>s.price_min==null?NS:`${range(s.price_min,s.price_max,s.currency||'')}${s.currency!=='USD'&&s.price_usd_min!=null?` <small>≈ ${range(s.price_usd_min,s.price_usd_max)}</small>`:''}`;
+const usd=s=>s.price_usd_min==null?NS:money(s.price_usd_min);
+const moq=s=>s.moq==null?null:s.moq.toLocaleString('en-US');
+const nameOf=s=>esc(s.supplier_name||s.marketplace+' seller');
+const img=s=>link(s.product_image)?`<img class="pi" src="${link(s.product_image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`:'';
+const thumb=s=>`<div class="th ph0">${ic('image',20)}${img(s)}</div>`;
+const ago=d=>{const days=Math.round((new Date().setHours(0,0,0,0)-new Date(d).setHours(0,0,0,0))/864e5);return days<=0?'Today':days===1?'Yesterday':days<7?days+' days ago':new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
+const count=n=>`${n} ${n===1?'supplier':'suppliers'}`;
+let tt;function toast(t,i='check'){const e=$('#toast');e.innerHTML=ic(i,16,2.6)+esc(t);e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),3200)}
+const oops=e=>toast(e.message,'triangle-alert');
+const spin=t=>`<div class="card wait"><div class="stp on"><i></i>${t}</div></div>`;
+/* Remembers the suppliers of a search together with the product they were found for. */
+function keep(res){res.results.forEach(s=>{s.searched_for={name:res.search.product_name,category:res.search.category};S.sup.set(s.key,s)});return res}
+/* Suppliers from history, messages and saved rows can be opened too. */
+function learn(){const add=(k,s)=>{if(s&&!S.sup.has(k))S.sup.set(k,s)};
+ S.searches.forEach(h=>h.top.forEach(s=>{s.searched_for={name:h.product_name,category:h.category};add(s.key,s)}));S.saved.forEach((x,k)=>add(k,x.supplier));S.msgs.forEach(m=>add(m.supplier_key,m.supplier))}
 const NAV=[['home','Home','scan-search'],['results','Results','layout-grid'],['saved','Saved','bookmark'],['messages','Messages','message-circle'],['history','History','history']];
-function chrome(){const unread=Object.keys(S.chats).length;
- $('#nav').innerHTML=NAV.map(([v,t,i])=>`<button class="nv ${S.view===v?'on':''}" data-go="${v}">${ic(i,20)}${t}${v==='messages'&&unread?`<b>${unread}</b>`:v==='saved'&&S.saved.size?`<b style="background:var(--d2)">${S.saved.size}</b>`:''}</button>`).join('');
+/* Messages grouped by supplier, newest first. A supplier just opened for a message comes on top. */
+function threads(){const m=new Map();S.msgs.forEach(x=>{const t=m.get(x.supplier_key)||{key:x.supplier_key,supplier:x.supplier,msgs:[]};t.msgs.push(x);m.delete(t.key);m.set(t.key,t)});
+ const l=[...m.values()].reverse();if(S.chat&&!m.has(S.chat)&&S.sup.has(S.chat))l.unshift({key:S.chat,supplier:S.sup.get(S.chat),msgs:[]});return l}
+function chrome(){const n=new Set(S.msgs.map(m=>m.supplier_key)).size,u=S.usage;
+ $('#nav').innerHTML=NAV.map(([v,t,i])=>`<button class="nv ${S.view===v?'on':''}" data-go="${v}">${ic(i,20)}${t}${v==='messages'&&n?`<b>${n}</b>`:v==='saved'&&S.saved.size?`<b style="background:var(--d2)">${S.saved.size}</b>`:''}</button>`).join('')+`<button class="nv" data-act="logout">${ic('log-out',20)}Log out</button>`;
  $('#tab').innerHTML=[NAV[0],NAV[2],null,NAV[3],NAV[4]].map(n=>n?`<button class="${S.view===n[0]||(n[0]==='home'&&S.view==='results')?'on':''}" data-go="${n[0]}" aria-label="${n[1]}">${ic(n[2],22)}</button>`:`<button class="fab" data-act="pick" aria-label="Upload photo">${ic('camera',26)}</button>`).join('');
- $('#ttl').textContent={home:'Home',results:'Results',saved:'Saved factories',messages:'Messages',history:'History'}[S.view];
+ $('#ttl').textContent={home:'Home',results:'Results',saved:'Saved suppliers',messages:'Messages',history:'History'}[S.view];
+ $('#left').textContent=u?`${u.remaining} of ${u.limit} searches left`:'Searches today';
+ const lm=$('#leftm');lm.hidden=!u;lm.textContent=u?`${u.remaining} left`:'';lm.title=u?`${u.remaining} of ${u.limit} searches left today`:'';
  const b=$('#back');b.style.display=S.view==='home'?'none':'grid';b.innerHTML=ic('arrow-left',20);$('#bell').innerHTML=ic('message-circle',20)}
-function go(v){if(v==='messages'&&innerWidth<=980&&S.view!=='messages'&&!S.fromMsg)S.chat=null;S.fromMsg=false;if(v==='results'&&!S.pid)S.pid='bag';S.view=v;render();window.scrollTo({top:0,behavior:'smooth'})}
+function go(v){closeSup();if(v==='messages'&&innerWidth<=980&&S.view!=='messages'&&!S.fromMsg)S.chat=null;S.fromMsg=false;if(v==='results'&&!S.res)S.res=S.latest;if(v!=='results')S.err=null;S.view=v;render();window.scrollTo({top:0,behavior:'smooth'})}
 /* ---------------- views ---------------- */
 const V={};
-const prod=id=>PRODUCTS.find(x=>x.id===id);
-const thumb=(s,c='')=>`<div class="th ${c}" style="${bg(s.img)}"></div>`;
-/* Wholesale price per factory: one measure, so one hue; the lowest price carries the accent. */
-function priceChart(pid){const l=ALL[pid].slice().sort((a,b)=>a.lo-b.lo),max=Math.max(...l.map(s=>s.lo));
- return `<div class="bars">${l.map((s,i)=>`<button class="brow ${i?'':'low'}" data-sup="${s.id}" aria-label="${s.name}, ${money(s.lo)} per piece"><span class="bn">${s.city.split(',')[0]}</span><span class="bt"><i style="--w:${(s.lo/max*100).toFixed(1)}%;--d:${i*.04}s"></i></span><span class="bv">${money(s.lo)}</span><span class="tip" aria-hidden="true"><b>${s.name}</b>${s.plat} · MOQ ${s.moq} · ${s.lead} days</span></button>`).join('')}</div>`}
-V.home=()=>{const last=S.history[0],p=prod(last.pid),top=ALL[p.id][0],short=[...S.saved].slice(0,4).map(byId),cid=Object.keys(S.chats)[0],c=byId(cid),m=S.chats[cid].slice(-1)[0];
-return `<div class="dash fade">
- <div class="up"><h1>Find the <em>factory</em> behind any product</h1>
+/* Price per supplier: one measure, so one hue; the lowest price carries the accent. */
+function priceChart(r){const l=r.results.filter(s=>s.price_usd_min!=null&&!s.price_check).sort((a,b)=>a.price_usd_min-b.price_usd_min).slice(0,9),max=Math.max(...l.map(s=>s.price_usd_min));
+ return l.length?`<div class="bars">${l.map((s,i)=>`<button class="brow ${i?'':'low'}" data-sup="${esc(s.key)}" aria-label="${nameOf(s)}, ${money(s.price_usd_min)} per piece"><span class="bn el">${esc(s.marketplace)}</span><span class="bt"><i style="--w:${(s.price_usd_min/max*100).toFixed(1)}%;--d:${i*.04}s"></i></span><span class="bv">${money(s.price_usd_min)}</span><span class="tip" aria-hidden="true"><b>${nameOf(s)}</b>MOQ ${moq(s)||'not specified'}${s.location?' · '+esc(s.location):''}</span></button>`).join('')}</div>`:'<p class="s">This search returned no listings with a price.</p>'}
+const samples=()=>`<div class="sm-sec"><h2>Try a <em>sample</em></h2><div class="samples">${PRODUCTS.map(p=>`<button class="im smp" data-sample="${p.id}" style="${bg(p.id+'_cr')}"><span></span><span class="pill">${p.short}</span></button>`).join('')}</div></div>`;
+function homeCards(){if(S.loading)return `<div class="full">${spin('Loading your searches')}</div>`;
+ const last=S.searches[0],r=S.latest,short=[...S.saved.values()].slice(0,4).map(x=>x.supplier),t=threads().find(x=>x.msgs.length),m=t?.msgs.at(-1);
+ return `${last?`<button class="im last ph0" data-hist="${last.id}" style="${photo(last.image_url)}"><div class="r sp">${pill('Last search','gd','history')}${pill(ago(last.created_at))}</div><div class="bar gd"><div><h3>${esc(last.product_name)}</h3><span style="font-size:13px;opacity:.8">${count(last.result_count)}${last.lowest_price!=null?' · from '+money(+last.lowest_price):''}</span></div><span class="ib o">${ic('chevron-right',20)}</span></div></button>
+ <div class="card chart"><div class="r sp wrap"><h3>${esc(last.product_name)}: lowest prices</h3><span class="s">USD per piece, lowest listed</span></div>${r?priceChart(r):'<p class="s">These results could not be loaded. Open the search from History to try again.</p>'}</div>`
+ :'<div class="card full"><h3>No searches yet</h3><p class="s" style="margin-top:6px">Add a photo above and your latest results appear here.</p></div>'}
+ <div class="card list"><div class="r sp"><h3>Saved suppliers</h3>${short.length?'<button class="pill bgp" data-go="saved">Compare</button>':''}</div>${short.length?`<div>${short.map(s=>`<button class="li" data-sup="${esc(s.key)}">${thumb(s)}<div class="grow"><b class="el">${nameOf(s)}</b><small class="el">${esc(s.marketplace)} · MOQ ${moq(s)||'not specified'}</small></div><div class="price sm">${usd(s)}</div></button>`).join('')}</div>`:'<p class="s">Tap the bookmark on any supplier to keep it here.</p>'}</div>
+ ${t?`<button class="card dk msgc" data-chat="${esc(t.key)}"><div class="r">${thumb(t.supplier)}<div class="grow"><h3 class="el">${nameOf(t.supplier)}</h3><span class="s el">${esc(t.supplier.marketplace)}</span></div></div><div class="bub it clip">${esc(m.body)}</div><span class="r sp"><span class="s">${ago(m.created_at)}</span><span class="pill o">Open</span></span></button>`
+ :'<div class="card dk msgc"><h3>No messages yet</h3><div class="s">Open a supplier and choose Message to prepare an inquiry in English or Chinese.</div></div>'}`}
+V.home=()=>`<div class="dash fade">
+ <div class="up"><h1>Find the <em>supplier</em> for any product</h1>
   <div class="drop" data-act="pick" id="drop" role="button" tabindex="0"><div class="th">${ic('image-up',30)}</div><div class="grow"><h3>Add a product photo</h3><div class="s">Drop it here or tap to browse</div></div><div class="ib o">${ic('arrow-up',20,2.4)}</div></div>
-  <div class="r wrap mk"><span class="s">Searches</span>${['1688','Alibaba','Made-in-China','Global Sources'].map(x=>pill(x)).join('')}</div></div>
- <div class="im scene" style="${bg('hero')}"><span></span><div class="bar gd"><div><h3>Try it with a sample</h3><span style="font-size:13px;opacity:.8">No upload needed</span></div><button class="ib o" data-sample="bag" aria-label="Run a sample search">${ic('play',18)}</button></div></div>
- <button class="im last" data-hist="${p.id}" style="${bg(p.id+'_cr')}"><div class="r sp">${pill('Last search','gd','history')}${pill(last.when)}</div><div class="bar gd"><div><h3>${p.name}</h3><span style="font-size:13px;opacity:.8">Best match ${top.match}%</span></div><span class="ib o">${ic('chevron-right',20)}</span></div></button>
- <div class="card chart"><div class="r sp wrap"><h3>${p.name}: price by factory</h3><span class="s">USD per piece, at volume</span></div>${priceChart(p.id)}</div>
- <div class="card list"><div class="r sp"><h3>Saved factories</h3><button class="pill bgp" data-go="saved">Compare</button></div>${short.length?`<div>${short.map(s=>`<button class="li" data-sup="${s.id}">${thumb(s)}<div class="grow"><b class="el">${s.name}</b><small>${s.plat} · MOQ ${s.moq}</small></div><div class="price sm">${money(s.lo)}</div></button>`).join('')}</div>`:'<p class="s">Tap the bookmark on any factory to keep it here.</p>'}</div>
- <button class="card dk msgc" data-chat="${cid}"><div class="r">${thumb(c)}<div class="grow"><h3 class="el">${c.person}</h3><span class="s el">${c.name}</span></div></div><div class="bub it">${m.t}</div><span class="r sp"><span class="s">${m.h}</span><span class="pill o">${m.me?'Open':'Reply'}</span></span></button>
- <div class="sm-sec"><div class="r sp"><h2>Try a <em>sample</em></h2>${pill('Demo data','p')}</div>
- <div class="samples">${PRODUCTS.map(p=>`<button class="im smp" data-sample="${p.id}" style="${bg(p.id+'_cr')}"><span></span><span class="pill">${p.short}</span></button>`).join('')}</div></div>
-</div>`};
-const card=(s,i,best)=>`<div class="sc" data-sup="${s.id}" style="animation-delay:${i*.05}s">
- <div class="im ${best?'best':''}" style="${bg(s.img)}"><div class="r sp tp">${pill(s.match+'% match',best?'o':'gd')}<button class="ib s ${S.saved.has(s.id)?'on':''}" data-save="${s.id}" aria-label="Save">${ic('bookmark',16)}</button></div><div class="r sp bt2">${pill(s.plat,'k')}${s.verified?pill('Verified','gd','badge-check'):''}</div></div>
- <div class="bd"><h3>${s.name}</h3><div class="s r loc">${ic('map-pin',14)}<span class="el">${s.city}</span></div><div class="s only-m">${s.plat}${s.verified?' · Verified':''}</div>
- <div class="r sp" style="margin-top:auto;padding-top:4px"><div class="price">${money(s.lo)}<small> – ${money(s.hi)}</small></div><span class="pill g" style="height:28px;padding:0 10px;font-size:11.5px">MOQ ${s.moq}</span></div>
- <div class="r acts"><button class="btn sm grow" data-sup="${s.id}">View factory</button><button class="ib o" style="width:46px;height:46px" data-msg="${s.id}" aria-label="Message">${ic('message-circle',18)}</button></div></div></div>`;
-function list(){let l=ALL[S.pid].slice();if(S.plat!=='All')l=l.filter(s=>s.plat===S.plat);if(S.verified)l=l.filter(s=>s.verified);
- l.sort(S.sort==='price'?(a,b)=>a.lo-b.lo:S.sort==='moq'?(a,b)=>a.moq-b.moq:(a,b)=>b.match-a.match);return l}
-V.results=()=>{const p=PRODUCTS.find(x=>x.id===S.pid),l=list(),top=ALL[S.pid][0];
+  <div class="r wrap mk"><span class="s">Searches</span>${PLATS.map(x=>pill(x)).join('')}</div></div>
+ <div class="im scene" style="${bg('hero')}"><span></span><div class="bar gd"><div><h3>Try it with a sample</h3><span style="font-size:13px;opacity:.8">Runs a real search</span></div><button class="ib o" data-sample="bag" aria-label="Run a sample search">${ic('play',18)}</button></div></div>
+ ${homeCards()}
+ ${samples()}
+</div>`;
+const typePill=s=>TYPES[s.supplier_type]?pill(TYPES[s.supplier_type],'g'):'';
+const dropPill=s=>s.dropshipping?pill('Dropshipping','o','truck'):'';
+/* A token price such as ¥0.10: shown as listed, but marked. */
+const checkPill=s=>s.price_check?pill('Check price','p'):'';
+const card=(s,i,r)=>{const low=s.key===r.cheapest_key,best=s.key===r.best_key;return `<div class="sc" data-sup="${esc(s.key)}" style="animation-delay:${Math.min(i,12)*.05}s">
+ <div class="im ph0 ${low?'best':''}">${ic('image',34)}${img(s)}<div class="r sp tp"><div class="r wrap tg">${low?pill('Lowest price','o'):''}${best?pill('Best match','gd','check'):''}${low||best?'':pill(s.match_score+'% match','gd')}</div><button class="ib s ${S.saved.has(s.key)?'on':''}" data-save="${esc(s.key)}" aria-label="Save">${ic('bookmark',16)}</button></div><div class="r sp bt2">${pill(esc(s.marketplace),'k')}${s.verified?pill('Verified','gd','badge-check'):''}</div></div>
+ <div class="bd"><h3>${esc(s.product_title)}</h3><div class="s el">${nameOf(s)}</div>${s.location?`<div class="s r loc">${ic('map-pin',14)}<span class="el">${esc(s.location)}</span></div>`:''}<div class="s only-m">${esc(s.marketplace)}${s.verified?' · Verified':''}</div>
+ <div class="r tags">${checkPill(s)}${dropPill(s)}${typePill(s)}${pill('MOQ '+(moq(s)||'not specified'),'g')}</div>
+ <div class="price" style="margin-top:auto;padding-top:4px">${price(s)}</div>
+ <div class="r acts"><button class="btn sm grow" data-sup="${esc(s.key)}">View supplier</button><button class="ib o" style="width:46px;height:46px" data-msg="${esc(s.key)}" aria-label="Message">${ic('message-circle',18)}</button></div></div></div>`};
+const pass=(s,f)=>f==='maker'?s.supplier_type==='manufacturer':s[f]===true;
+/* Missing prices and MOQs sort last. */
+const SORT={price:(a,b)=>up(a.price_usd_min,b.price_usd_min),moq:(a,b)=>up(a.moq,b.moq),match:()=>0};
+const up=(a,b)=>a===b||(a==null&&b==null)?0:a==null?1:b==null?-1:a-b;
+function list(){const l=S.res.results.filter(s=>(S.plat==='All'||s.marketplace===S.plat)&&(S.cat==='All'||s.category===S.cat)&&[...S.flags].every(f=>pass(s,f)));
+ return l.sort((a,b)=>(S.dropFirst?(b.dropshipping===true)-(a.dropshipping===true):0)||SORT[S.sort](a,b)||b.match_score-a.match_score)}
+const linkCards=r=>`<div class="links">${r.links.map(l=>`<a class="li" href="${link(l.url)}" target="_blank" rel="noopener noreferrer"><div class="th o">${ic('external-link',20)}</div><div class="grow"><b>Search on ${esc(l.marketplace)}</b><small class="el">${esc(l.keywords)}</small></div><span class="e">${ic('chevron-right',18)}</span></a>`).join('')}</div>`;
+V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div class="th o">${ic('triangle-alert',22)}</div><div class="grow"><h3>${S.retry?'The search did not finish':'This search did not open'}</h3><p class="s">${esc(S.err)}</p></div><div class="r wrap">${S.retry?'<button class="btn o sm" data-act="retry">Try again</button>':''}<button class="btn sm" data-act="pick">Choose another photo</button></div></div></div>`;
+ if(!S.res)return S.loading||S.busy?spin('Loading results'):empty('No results yet','bag_pe','home','Start a search');
+ const r=S.res,q=r.search,a=q.attributes||{},l=list(),n=r.results.length,cats=[...new Set(r.results.map(s=>s.category))],down=[...new Set((r.sources||[]).filter(x=>!x.ok).map(x=>x.marketplace))];
+ const about=[a.material,a.colour,...(a.features||[])].filter(Boolean);
  return `<div class="res fade"><div class="pc">
-  <div class="im ph" style="${bg(S.photo||p.id+'_cr')}"><div class="r sp">${pill('Your photo','gd','image')}<button class="ib s gd" data-act="pick" aria-label="New photo">${ic('refresh-cw',16)}</button></div><div class="bar gd"><div><span style="font-size:12px;opacity:.75">Detected</span><h3>${p.name}</h3></div>${pill(p.cat,'o')}</div></div>
-  <div class="card dk cf">${gauge(Math.round(p.conf/10),10,104,`<span style="font-size:24px">${p.conf}</span><span style="font-size:12px;color:#A39D94">%</span>`,10)}<div><div class="only-m pn">${p.name}</div><div class="lbl">Confidence</div><div style="font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1.1">${ALL[S.pid].length} <span style="font-size:14px;color:#A39D94;font-weight:600">factories</span></div><div class="s">from ${money(top.lo)}</div></div></div>
-  <div class="card at"><div class="lbl">Detected</div><div class="r wrap" style="gap:6px">${p.attrs.map(a=>`<span class="pill" style="background:var(--bg)">${a}</span>`).join('')}</div></div>
+  <div class="im ph ph0" style="${photo(q.image_url)}"><div class="r sp">${pill('Your photo','gd','image')}<button class="ib s gd" data-act="pick" aria-label="New photo">${ic('refresh-cw',16)}</button></div><div class="bar gd"><div><span style="font-size:12px;opacity:.75">Detected</span><h3>${esc(q.product_name)}</h3></div>${pill(esc(q.category),'o')}</div></div>
+  <div class="card dk cf">${gauge(Math.round(q.confidence/10),10,104,`<span style="font-size:24px">${q.confidence}</span><span style="font-size:12px;color:#A39D94">%</span>`,10)}<div><div class="only-m pn">${esc(q.product_name)}</div><div class="lbl">Confidence</div><div style="font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1.1">${n} <span style="font-size:14px;color:#A39D94;font-weight:600">${n===1?'supplier':'suppliers'}</span></div>${r.lowest_price!=null?`<div class="s">from ${money(r.lowest_price)}</div>`:''}</div></div>
+  ${about.length?`<div class="card at"><div class="lbl">Detected</div><div class="r wrap" style="gap:6px">${about.map(x=>`<span class="pill" style="background:var(--bg)">${esc(x)}</span>`).join('')}</div></div>`:''}
  </div><div style="display:flex;flex-direction:column;gap:14px;min-width:0">
-  <div class="filters">${['All','1688','Alibaba','Made-in-China','Global Sources'].map(x=>`<button class="pill ${S.plat===x?'sel':''}" data-plat="${x}">${x}</button>`).join('')}
-   <button class="pill ${S.verified?'sel':''}" data-act="ver">${ic('badge-check',14)}Verified</button>
-   <select class="sel" id="sort" aria-label="Sort"><option value="match">Best match</option><option value="price">Lowest price</option><option value="moq">Lowest MOQ</option></select></div>
-  <div class="grid">${l.length?l.map((s,i)=>card(s,i,s.id===top.id)).join(''):`<div class="card" style="grid-column:1/-1;text-align:center;padding:50px 20px"><h3>No factories with these filters</h3></div>`}</div>
-  <div class="s" style="text-align:center;padding:6px">Demo data · matches are the closest found, the exact original factory cannot always be confirmed</div>
+  ${a.is_branded?`<div class="card pe note"><div class="th o">${ic('badge-check',22)}</div><p class="grow"><b>${a.brand?esc(a.brand)+' branding was seen in this photo.':'This looks like a branded product.'}</b> Results are wholesalers, resellers or compatible products. Verify the seller before you buy.</p></div>`:''}
+  ${r.notice?`<div class="card note"><div class="th o">${ic('scan-search',22)}</div><p class="grow"><b>${esc(r.notice.message)}</b></p></div>`:''}
+  ${n?`<div class="filters">${['All',...PLATS.filter(p=>r.results.some(s=>s.marketplace===p))].map(x=>`<button class="pill ${S.plat===x?'sel':''}" data-plat="${x}" aria-pressed="${S.plat===x}">${x}</button>`).join('')}
+   ${FLAGS.map(([f,t,i])=>`<button class="pill ${S.flags.has(f)?'sel':''}" data-flag="${f}" aria-pressed="${S.flags.has(f)}">${ic(i,14)}${t}</button>`).join('')}
+   <button class="pill ${S.dropFirst?'o':'p'}" data-act="dropfirst" aria-pressed="${S.dropFirst}">${ic('arrow-up',14,2.4)}Dropshipping first</button>
+   <select class="sel" id="sort" aria-label="Sort"><option value="price">Lowest price</option><option value="moq">Lowest MOQ</option><option value="match">Best match</option></select></div>
+  ${cats.length>1?`<div class="filters" aria-label="Category">${['All',...cats].map(c=>`<button class="pill ${S.cat===c?'sel':''}" data-cat="${esc(c)}" aria-pressed="${S.cat===c}">${c==='All'?'All categories':esc(c)}</button>`).join('')}</div>`:''}
+  <div class="grid">${l.length?l.map((s,i)=>card(s,i,r)).join(''):`<div class="card" style="grid-column:1/-1;text-align:center;padding:50px 20px"><h3>No suppliers with these filters</h3><button class="btn sm" data-act="clear" style="margin-top:16px">Clear filters</button></div>`}</div>
+  <h3 style="padding:10px 4px 0">Keep looking on the marketplaces</h3>`:''}
+  ${linkCards(r)}
+  <div class="s" style="text-align:center;padding:6px">Results are the closest matches found. The exact original factory cannot be confirmed. Match scores are estimates, and USD prices use a fixed exchange rate.${r.unrelated?` ${r.unrelated} unrelated ${r.unrelated===1?'listing was':'listings were'} left out.`:''}${down.length&&n?` ${down.map(esc).join(' and ')} could not be fully searched this time.`:''}</div>
  </div></div>`};
-/* Saved factories, grouped by product so prices are only ever compared like for like. */
-V.saved=()=>{const l=[...S.saved].map(byId);if(!l.length)return empty('No saved factories yet','bag_pe','home','Start a search');
- return `<div class="groups fade">${PRODUCTS.filter(p=>l.some(s=>s.pid===p.id)).map(p=>{const g=l.filter(s=>s.pid===p.id).sort((a,b)=>b.match-a.match),many=g.length>1,min=k=>Math.min(...g.map(s=>s[k])),max=Math.max(...g.map(s=>s.match));
-  const cell=(t,v,best)=>`<td data-l="${t}"><span class="${many&&best?'win':''}">${v}</span></td>`;
-  return `<section class="card grpc"><div class="r sp"><div class="r"><div class="th" style="${bg(p.id+'_pe')}"></div><div><h3>${p.name}</h3><span class="s">${g.length} saved</span></div></div><button class="pill bgp" data-hist="${p.id}">All factories</button></div>
-  <table><thead><tr><th>Factory</th><th>Match</th><th>From</th><th>MOQ</th><th>Lead time</th><th>Years</th><th><span class="vh">Actions</span></th></tr></thead><tbody>${g.map(s=>`<tr><td class="nm"><button data-sup="${s.id}"><b>${s.name}</b><small>${s.plat} · ${s.city}</small></button></td>${cell('Match',s.match+'%',s.match===max)}${cell('From',money(s.lo),s.lo===min('lo'))}${cell('MOQ',s.moq,s.moq===min('moq'))}${cell('Lead time',s.lead+' days',s.lead===min('lead'))}${cell('Years',s.years,false)}<td class="ac"><button class="ib s on" data-save="${s.id}" aria-label="Remove ${s.name}">${ic('bookmark',16)}</button><button class="ib s k" data-msg="${s.id}" aria-label="Message ${s.name}">${ic('message-circle',16)}</button></td></tr>`).join('')}</tbody></table></section>`}).join('')}
-  <p class="s key"><span class="win">Highlighted</span> is the best value in each group. Demo data.</p></div>`};
-V.history=()=>`<div class="hist fade">${S.history.map(h=>{const p=prod(h.pid),l=ALL[p.id];
- return `<article class="card hc"><button class="im" data-hist="${p.id}" style="${bg(p.id+'_cr')}" aria-label="Open results for ${p.name}"><div class="r sp">${pill(h.when,'gd','history')}${pill(p.cat)}</div></button><div class="hb"><div class="r sp"><h3>${p.name}</h3><div class="price sm">from ${money(l[0].lo)}</div></div>
- <div>${l.slice(0,3).map(s=>`<button class="hr" data-sup="${s.id}"><span class="el">${s.name}</span><b>${s.match}%</b></button>`).join('')}</div><button class="btn sm" data-hist="${p.id}">Open ${l.length} factories</button></div></article>`}).join('')}</div>`;
-const empty=(t,img,goto,btn)=>`<div class="empty fade" style="${bg(img)}"><div class="bar gd" style="width:100%"><h3>${t}</h3><button class="btn o sm" data-go="${goto}">${btn}</button></div></div>`;
-const TPL={en:{Price:'Hello, I am interested in this product. What is your best price for {q} pcs?',MOQ:'Hello, what is your minimum order quantity and lead time?',Sample:'Hello, can you send a sample? What is the sample cost and shipping time?'},
- zh:{Price:'您好，我对这款产品感兴趣。请问 {q} 件的最优价格是多少？',MOQ:'您好，请问最小起订量和交货期是多少？',Sample:'您好，可以寄样品吗？样品费用和运输时间是多少？'}};
-let lang='en';
-V.messages=()=>{const ids=Object.keys(S.chats);if(!ids.length)return empty('No conversations yet','headphones_dk','home','Find a factory');
- if(!S.chat&&innerWidth>980)S.chat=ids[0];const c=S.chat&&byId(S.chat);
- return `<div class="chat ${c?'open':''}"><div class="ls">${ids.map(id=>{const s=byId(id),m=S.chats[id].slice(-1)[0];
-  return `<button class="li ${id===S.chat?'on':''}" data-chat="${id}"><div class="th" style="${bg(s.img)}"></div><div class="grow" style="min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.name}</b><small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m?m.t:'New conversation'}</small></div></button>`}).join('')}</div>
- ${c?`<div class="thread"><div class="hd"><button class="ib s bk" data-act="chats" aria-label="All messages">${ic('arrow-left',18)}</button><div class="th" style="${bg(c.img)}"></div><div class="grow" style="min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.name}</b><span class="s">${c.person} · replies ${c.reply}</span></div><button class="pill ${lang==='zh'?'sel':''}" style="background:var(--bg)" data-act="lang">${ic('languages',14)}${lang==='zh'?'中文':'EN'}</button><button class="ib s" style="background:var(--bg)" data-sup="${c.id}" aria-label="Factory">${ic('factory',16)}</button></div>
-  <div class="msgs" id="msgs">${S.chats[c.id].length?S.chats[c.id].map(m=>`<div class="bub ${m.me?'me':'it'}">${m.t}<small>${m.h}</small></div>`).join(''):`<div class="s" style="margin:auto;text-align:center">Pick a template or write your message</div>`}</div>
-  <div class="tpl">${Object.keys(TPL.en).map(k=>`<button class="pill" data-tpl="${k}">${k==='Price'?'Ask price':k==='MOQ'?'Ask MOQ':'Request sample'}</button>`).join('')}</div>
-  <form class="inp" id="send"><input id="msg" placeholder="Write a message…" autocomplete="off" enterkeyhint="send" aria-label="Message"><button class="ib o" aria-label="Send">${ic('arrow-up',20,2.4)}</button></form></div>
- <aside class="info"><div class="im" style="${bg(c.img)}"><span></span><div class="bar gd"><div><h3>${c.city.split(',')[0]}</h3><span style="font-size:13px;opacity:.8">${c.plat}</span></div>${pill(c.match+'%','o')}</div></div><dl>${[['From',money(c.lo)],['MOQ',c.moq+' pcs'],['Lead time',c.lead+' days'],['Type',c.type]].map(x=>`<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl><button class="btn sm" data-sup="${c.id}">View factory</button></aside>`:''}</div>`};
+/* Saved suppliers, grouped by the product they were found for, so prices are compared like for like. */
+V.saved=()=>{if(S.loading)return spin('Loading saved suppliers');const rows=[...S.saved.values()];if(!rows.length)return empty('No saved suppliers yet','bag_pe','home','Start a search');
+ const groups=new Map();rows.forEach(x=>{const f=x.supplier.searched_for||{},k=JSON.stringify([f.name||'Other products',f.category||'']);groups.set(k,[...(groups.get(k)||[]),x])});
+ return `<div class="groups fade">${[...groups].map(([k,g])=>{const [name,cat]=JSON.parse(k),many=g.length>1;g.sort((a,b)=>up(a.supplier.price_usd_min,b.supplier.price_usd_min));
+  const val=(s,f)=>f==='price_usd_min'&&s.price_check?null:s[f],ends=(f,o)=>Math[o](...g.map(x=>val(x.supplier,f)).filter(n=>n!=null));
+  const cell=(t,f,v,o)=>s=>`<td data-l="${t}"><span class="${many&&o&&val(s,f)!=null&&val(s,f)===ends(f,o)?'win':''}">${s[f]==null?NS:v(s)}</span></td>`;
+  const cols=[cell('Match','match_score',s=>s.match_score+'%','max'),cell('From','price_usd_min',usd,'min'),cell('MOQ','moq',moq,'min'),cell('Lead time','lead_time_days',s=>s.lead_time_days+' days','min'),cell('Years','years_in_business',s=>s.years_in_business)];
+  return `<section class="card grpc"><div class="r sp"><div class="r">${thumb(g[0].supplier)}<div><h3>${esc(name)}</h3><span class="s">${g.length} saved</span></div></div>${cat?`<span class="pill bgp">${esc(cat)}</span>`:''}</div>
+  <table><thead><tr><th>Supplier</th><th>Match</th><th>From</th><th>MOQ</th><th>Lead time</th><th>Years</th><th><span class="vh">Actions</span></th></tr></thead><tbody>${g.map(x=>{const s=x.supplier,key=esc(s.key);return `<tr><td class="nm"><button data-sup="${key}"><b>${nameOf(s)}</b><small>${esc(s.marketplace)}${s.location?' · '+esc(s.location):''}</small></button><input class="note-in" data-note="${key}" value="${esc(x.note)}" maxlength="1000" placeholder="Add a note" aria-label="Note for ${nameOf(s)}"></td>${cols.map(c=>c(s)).join('')}<td class="ac"><button class="ib s on" data-save="${key}" aria-label="Remove ${nameOf(s)}">${ic('bookmark',16)}</button><button class="ib s k" data-msg="${key}" aria-label="Message ${nameOf(s)}">${ic('message-circle',16)}</button></td></tr>`}).join('')}</tbody></table></section>`}).join('')}
+  <p class="s key"><span class="win">Highlighted</span> is the best value in each group. Prices in USD.</p></div>`};
+V.history=()=>S.loading?spin('Loading your history'):!S.searches.length?empty('No searches yet','mug_pe','home','Start a search'):`<div class="hist fade">${S.searches.map(h=>`<article class="card hc"><button class="im ph0" data-hist="${h.id}" style="${photo(h.image_url)}" aria-label="Open results for ${esc(h.product_name)}"><div class="r sp">${pill(ago(h.created_at),'gd','history')}${pill(esc(h.category))}</div></button><div class="hb"><div class="r sp"><h3>${esc(h.product_name)}</h3>${h.lowest_price!=null?`<div class="price sm">from ${money(+h.lowest_price)}</div>`:''}</div>
+ ${h.top.length?`<div>${h.top.map(s=>`<button class="hr" data-sup="${esc(s.key)}"><span class="el">${nameOf(s)}</span><b>${usd(s)}</b></button>`).join('')}</div>`:'<p class="s">Direct search links only.</p>'}<button class="btn sm" data-hist="${h.id}">${h.result_count?'Open '+count(h.result_count):'Open links'}</button></div></article>`).join('')}</div>`;
+const empty=(t,i,goto,btn)=>`<div class="empty fade" style="${bg(i)}"><div class="bar gd" style="width:100%"><h3>${t}</h3><button class="btn o sm" data-go="${goto}">${btn}</button></div></div>`;
+const STATUS={sent:'Emailed to',failed:'Not sent to',sending:'Not confirmed:'};
+const when=d=>ago(d)+', '+new Date(d).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+/* Outreach log. Messages are prepared here and sent on the marketplace or by email. */
+V.messages=()=>{if(S.loading)return spin('Loading messages');const l=threads();if(!l.length)return empty('No messages yet','headphones_dk','home','Find a supplier');
+ if(!S.chat&&innerWidth>980)S.chat=l[0].key;const t=l.find(x=>x.key===S.chat),c=t?.supplier,off=S.busy?'disabled':'';
+ return `<div class="chat ${c?'open':''}"><div class="ls">${l.map(x=>{const m=x.msgs.at(-1);
+  return `<button class="li ${x.key===S.chat?'on':''}" data-chat="${esc(x.key)}">${thumb(x.supplier)}<div class="grow"><b class="el">${nameOf(x.supplier)}</b><small class="el">${m?esc(m.body):'New message'}</small></div></button>`}).join('')}</div>
+ ${c?`<div class="thread"><div class="hd"><button class="ib s bk" data-act="chats" aria-label="All messages">${ic('arrow-left',18)}</button>${thumb(c)}<div class="grow"><b class="el">${nameOf(c)}</b><span class="s el">${esc(c.marketplace)}</span></div><button class="pill ${S.lang==='zh'?'sel':'bgp'}" data-act="lang" aria-label="Message language: ${S.lang==='zh'?'Chinese':'English'}">${ic('languages',14)}${S.lang==='zh'?'中文':'EN'}</button><button class="ib s bgp" data-sup="${esc(c.key)}" aria-label="Supplier details">${ic('factory',16)}</button></div>
+  <div class="msgs" id="msgs"><p class="s hint">Replies arrive on ${esc(c.marketplace)} or in your email, not in this app.${c.contact?.email?` Emails go to ${esc(c.contact.email)}.`:''}</p>${t.msgs.map(m=>`<div class="bub me">${esc(m.body)}<small>${STATUS[m.status]?STATUS[m.status]+(m.sent_to?' '+esc(m.sent_to):'')+' · ':''}${when(m.sent_at||m.created_at)} · ${m.language==='zh'?'Chinese':'English'}</small></div>`).join('')||'<div class="s" style="margin:auto;text-align:center">Pick a template or write your message</div>'}</div>
+  <div class="tpl">${[['price','Ask price'],['moq','Ask MOQ'],['sample','Request sample']].map(([k,n])=>`<button class="pill" data-tpl="${k}" ${off}>${n}</button>`).join('')}${S.lang==='zh'?`<button class="pill p" data-tpl="custom" ${off}>${ic('languages',14)}Translate my text</button>`:''}</div>
+  <div class="inp area"><textarea id="msg" rows="3" maxlength="2000" placeholder="${S.busy?'Writing your message…':'Write a message…'}" aria-label="Message" ${off}>${esc(S.text)}</textarea></div>
+  <div class="sends"><button class="btn sm" data-send="copy">${ic('copy',16)}Copy</button><button class="btn o sm grow" data-send="open">${ic('external-link',16)}Open listing to send</button>${c.contact?.email?`<button class="btn sm" data-send="mail" ${off} title="${esc(c.contact.email)}">${ic('mail',16)}${S.sending?'Sending…':'Send by email'}</button>`:''}</div></div>
+ <aside class="info"><div class="im ph0">${ic('image',34)}${img(c)}<span></span><div class="bar gd"><h3 class="el">${esc(c.marketplace)}</h3>${c.match_score!=null?pill(c.match_score+'%','o'):''}</div></div><dl>${[['From',usd(c)],['MOQ',moq(c)||NS],['Lead time',c.lead_time_days!=null?c.lead_time_days+' days':NS],['Type',TYPES[c.supplier_type]||NS]].map(x=>`<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl><button class="btn sm" data-sup="${esc(c.key)}">View supplier</button></aside>`:''}</div>`};
 /* ---------------- supplier drawer ---------------- */
-function openSup(id){const s=byId(id);$('#sheet').innerHTML=`<div class="sc2">
- <div class="im" style="${bg(s.img)}"><div class="r sp"><button class="ib s gd" data-act="close" aria-label="Close">${ic('x',18)}</button><div class="r" style="gap:6px">${pill(s.plat,'k')}${s.verified?pill('Verified','gd','badge-check'):''}</div></div><div class="bar gd"><div><h3>${s.name}</h3><span style="font-size:13px;opacity:.8">${s.city}</span></div></div></div>
- <div class="g3"><div class="stat" style="align-items:center;padding:8px">${gauge(Math.round(s.match/10),10,84,`<span style="font-size:19px">${s.match}%</span>`,8,'#E6E0D6')}<span class="lbl" style="margin-top:-12px">Match</span></div>
-  <div class="stat"><span class="lbl">MOQ</span><b>${s.moq}</b><span class="s">pieces</span></div><div class="stat"><span class="lbl">Lead time</span><b>${s.lead}</b><span class="s">days</span></div></div>
- <div class="card dk"><div class="r sp" style="margin-bottom:6px"><span class="lbl">Wholesale price</span>${pill(s.type,'d2','factory')}</div>
-  ${[[s.moq,s.hi],[s.moq*5,(s.lo+s.hi)/2],[s.moq*20,s.lo]].map(t=>`<div class="tier"><span>${t[0].toLocaleString()}+ pcs</span>${money(t[1])}</div>`).join('')}</div>
- <div class="g3"><div class="stat"><span class="lbl">Years</span><b>${s.years}</b></div><div class="stat"><span class="lbl">Staff</span><b>${s.staff}</b></div><div class="stat"><span class="lbl">Replies</span><b>${s.reply}</b></div></div>
- <div class="grp">${[['user',s.person,'Sales contact'],['phone',s.phone,'Phone'],['mail',s.email,'Email'],['message-circle',s.wechat,'WeChat']].map(c=>`<div class="li"><div class="th o" style="width:46px;height:46px">${ic(c[0],18)}</div><div class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c[1]}</b><small>${c[2]}</small></div><button class="ib s" style="background:var(--bg)" data-copy="${c[1]}" aria-label="Copy">${ic('copy',15)}</button></div>`).join('')}</div>
- <button class="li" data-act="listing"><div class="th o" style="width:46px;height:46px">${ic('external-link',18)}</button>
- </div><div class="ft"><button class="ib ${S.saved.has(s.id)?'on':''}" style="width:64px;height:64px" data-save="${s.id}" aria-label="Save">${ic('bookmark',22)}</button><button class="slide o" data-msg="${s.id}"><i>${ic('message-circle',22)}</i><span>Message factory</span><em>${ic('chevrons-right',20)}</em></button></div>`;
- const b=$('#sheet [data-act=listing]');b.innerHTML=`<div class="th o" style="width:46px;height:46px">${ic('external-link',18)}</div><div><b>Open listing on ${s.plat}</b></div><div class="e">${ic('chevron-right',18)}</div>`;
+function openSup(key){const s=S.sup.get(key);if(!s)return toast('These details are no longer available','triangle-alert');const c=s.contact||{},k=esc(s.key);
+ const stat=(l,v,u='')=>v==null?'':`<div class="stat"><span class="lbl">${l}</span><b>${v}</b>${u?`<span class="s">${u}</span>`:''}</div>`;
+ const row=(i,v,l,href)=>v?`<div class="li"><div class="th o" style="width:46px;height:46px">${ic(i,18)}</div><div class="grow">${href?`<a class="el" href="${esc(href)}"><b>${esc(v)}</b></a>`:`<b class="el">${esc(v)}</b>`}<small>${l}</small></div><button class="ib s bgp" data-copy="${esc(v)}" aria-label="Copy ${l.toLowerCase()}">${ic('copy',15)}</button></div>`:'';
+ const contacts=row('user',c.person,'Contact person')+row('phone',c.phone,'Phone',c.phone&&'tel:'+c.phone.replace(/[^+\d]/g,''))+row('mail',c.email,'Email',c.email&&'mailto:'+c.email)+row('message-circle',c.wechat,'WeChat');
+ const out=(u,t)=>`<a class="li" href="${link(u)}" target="_blank" rel="noopener noreferrer"><div class="th o" style="width:46px;height:46px">${ic('external-link',18)}</div><b class="grow">${t}</b><span class="e">${ic('chevron-right',18)}</span></a>`;
+ const says=[checkPill(s),dropPill(s),s.private_label?pill('Private label','','sparkles'):'',s.direct_shipping?pill('Direct shipping','','map-pin'):'',s.small_orders?pill('Small orders','','package'):''].join('');
+ const extra=stat('Lead time',s.lead_time_days,'days')+stat('Years',s.years_in_business)+stat('Replies',s.response_rate&&esc(s.response_rate));
+ const unit=esc((s.moq_unit||'pieces').toLowerCase());
+ $('#sheet').innerHTML=`<div class="sc2">
+ <div class="im ph0">${ic('image',40)}${img(s)}<div class="r sp"><button class="ib s gd" data-act="close" aria-label="Close">${ic('x',18)}</button><div class="r" style="gap:6px">${pill(esc(s.marketplace),'k')}${s.verified?pill('Verified','gd','badge-check'):''}</div></div><div class="bar gd"><div style="min-width:0"><h3>${nameOf(s)}</h3>${s.location?`<span style="font-size:13px;opacity:.8">${esc(s.location)}</span>`:''}</div></div></div>
+ <p class="ttl2">${esc(s.product_title)}</p>${says?`<div class="r wrap" style="gap:6px">${says}</div>`:''}
+ <div class="g2">${s.match_score!=null?`<div class="stat" style="align-items:center;padding:8px">${gauge(Math.round(s.match_score/10),10,84,`<span style="font-size:19px">${s.match_score}%</span>`,8,'#E6E0D6')}<span class="lbl" style="margin-top:-12px">Match</span></div>`:''}
+  <div class="stat" style="justify-content:center"><span class="lbl">MOQ</span><b>${moq(s)||NS}</b>${s.moq!=null?`<span class="s">${unit}</span>`:''}</div></div>
+ <div class="card dk"><div class="r sp" style="margin-bottom:6px"><span class="lbl">Listed price</span>${TYPES[s.supplier_type]?pill(TYPES[s.supplier_type],'d2','factory'):''}</div>
+  <div class="price pb">${price(s)}</div>${s.price_eur_min!=null?`<div class="s">≈ ${range(s.price_eur_min,s.price_eur_max,'EUR')}</div>`:''}
+  ${s.price_check?'<div class="s">Far below similar listings, so it may be a placeholder. Ask the supplier for the real price.</div>':''}
+  ${(s.price_tiers||[]).map(t=>`<div class="tier"><span>${t.min_quantity.toLocaleString('en-US')}+ ${unit}</span>${money(t.price,s.currency||'')}</div>`).join('')}</div>
+ ${extra?`<div class="g3">${extra}</div>`:''}
+ <div class="grp">${contacts||`<div class="li"><div class="th o" style="width:46px;height:46px">${ic('user',18)}</div><div class="grow"><b>Not specified</b><small>No phone, email or WeChat in this listing</small></div></div>`}</div>
+ ${c.email?`<button class="li" data-mail="${k}"><div class="th o" style="width:46px;height:46px">${ic('mail',18)}</div><b class="grow">Send by email</b><span class="e">${ic('chevron-right',18)}</span></button>`:''}
+ ${out(s.listing_url,'Open listing')}${link(c.contact_url)?out(c.contact_url,'Contact on '+esc(s.marketplace)):''}
+ </div><div class="ft"><button class="ib ${S.saved.has(s.key)?'on':''}" style="width:64px;height:64px" data-save="${k}" aria-label="Save">${ic('bookmark',22)}</button><button class="slide o" data-msg="${k}"><i>${ic('message-circle',22)}</i><span>Message supplier</span><em>${ic('chevrons-right',20)}</em></button></div>`;
  $('#sheet').classList.add('on');$('#veil').classList.add('on');document.documentElement.classList.add('lock')}
+/* ---------------- account ---------------- */
+function openAccount(){const u=S.usage,e=u?.emails,row=(i,t,v)=>`<div class="li"><div class="th o" style="width:46px;height:46px">${ic(i,18)}</div><div class="grow"><b class="el">${v}</b><small>${t}</small></div></div>`;
+ $('#sheet').innerHTML=`<div class="sc2"><div class="r sp"><h2 style="padding-left:8px">Account</h2><button class="ib s" data-act="close" aria-label="Close">${ic('x',18)}</button></div>
+ <div class="grp">${row('user','Logged in as',esc(S.email))}${row('scan-search','Searches left today',u?`${u.remaining} of ${u.limit}`:NS)}${row('mail','Emails left today',!e?NS:e.ready?`${Math.max(0,e.limit-e.used)} of ${e.limit}`:'Email is not set up')}</div>
+ <button class="btn" data-act="testmail" ${!e?.ready||S.sending?'disabled':''}>${ic('mail',18)}${S.sending?'Sending…':'Send test email to myself'}</button>
+ <p class="s" style="text-align:center" role="status">${S.test?`Last test: ${S.test.status==='sent'?'sent':'not sent'}, ${when(S.test.sent_at||S.test.created_at)}`:'Checks that inquiries can be emailed from this app.'}</p></div>
+ <div class="ft"><button class="btn grow" style="height:60px" data-act="logout">${ic('log-out',18)}Log out</button></div>`;
+ $('#sheet').classList.add('on');$('#veil').classList.add('on');document.documentElement.classList.add('lock')}
+async function testMail(){if(S.sending)return;const mine=S;S.sending=true;openAccount();
+ try{S.test=await api.testEmail();if(S===mine)toast('Test email sent to '+S.test.sent_to,'mail')}catch(e){if(S===mine){S.test={status:'failed',created_at:new Date()};oops(e)}}
+ if(S!==mine)return;S.usage=await api.usage().catch(()=>S.usage);S.sending=false;if($('#sheet.on'))openAccount()}
 function closeSup(){document.documentElement.classList.remove('lock');$('#sheet').classList.remove('on');$('#veil').classList.remove('on')}
 /* ---------------- search flow ---------------- */
-function search(pid,photo){S.pid=pid;S.photo=photo||null;S.plat='All';S.verified=false;S.sort='match';
- const steps=['Reading the photo','Detecting product details','Searching marketplaces','Ranking factories'];
- $('#scanimg').style.cssText=bg(photo||pid+'_cr')+';background-size:cover;background-position:center';
- $('#scansteps').innerHTML=steps.map(t=>`<div class="stp"><i>${ic('check',14,3)}</i>${t}</div>`).join('');$('#scan').classList.add('on');
- const el=$$('#scansteps .stp');let i=0;el[0].classList.add('on');
- const t=setInterval(()=>{el[i].classList.replace('on','ok');i++;if(i<el.length)el[i].classList.add('on');else{clearInterval(t);setTimeout(()=>{$('#scan').classList.remove('on');
-  S.history=S.history.filter(h=>h.pid!==pid);S.history.unshift({pid,when:'Just now'});go('results');if(photo)toast('Demo: sample results, not your photo','image')},350)}},650)}
-function send(text){if(!text.trim())return;const id=S.chat,now=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});S.chats[id].push({me:1,t:text,h:now});render();
- setTimeout(()=>{if(!S.chats[id])return;S.chats[id].push({me:0,t:lang==='zh'?'您好，感谢您的询价，我们会尽快给您报价。（演示回复）':'Hello, thank you for your inquiry. We will send you a quotation shortly. (demo reply)',h:now});if(S.view==='messages'&&S.chat===id)render()},1300)}
-function render(){chrome();document.body.dataset.view=S.view;document.body.classList.toggle('in-thread',S.view==='messages'&&!!S.chat);$('#view').innerHTML=V[S.view]();const so=$('#sort');if(so){so.value=S.sort;so.onchange=e=>{S.sort=e.target.value;render()}}
- const f=$('#send');if(f){f.onsubmit=e=>{e.preventDefault();send($('#msg').value)};const m=$('#msgs');m.scrollTop=m.scrollHeight}
+function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.cat='All';S.flags.clear();S.dropFirst=false;S.sort='price';go('results')}
+/* The four steps follow the server: each one completes when that stage has really finished. */
+const STAGES=['read','detect','search','rank'],STEPS=['Reading the photo','Detecting product details','Searching marketplaces','Ranking suppliers'];
+async function search(blob){if(S.busy)return;const mine=S;S.busy=true;S.retry=blob;closeSup();
+ const shown=URL.createObjectURL(blob);$('#scanimg').style.cssText=`background:url('${shown}') center/cover`;
+ $('#scansteps').innerHTML=STEPS.map(t=>`<div class="stp"><i>${ic('check',14,3)}</i><span class="el">${t}</span></div>`).join('');
+ const el=$$('#scansteps .stp');$('#scan').classList.add('on');el[0].classList.add('on');
+ try{const r=await api.search(blob,(stage,info)=>{const i=STAGES.indexOf(stage);el[i].classList.remove('on');el[i].classList.add('ok');el[i+1]?.classList.add('on');if(info.product_name)el[i].lastChild.textContent='Detected: '+info.product_name});
+  await new Promise(d=>setTimeout(d,350));if(S!==mine)return;S.busy=false;S.usage=r.usage;S.latest=r;openResult(r);if(r.cached)toast('Photo searched before, no search used','history');
+  api.searches().then(x=>{if(S!==mine)return;S.searches=x;learn();if(S.view==='home'||S.view==='history')render()}).catch(()=>{})}
+ catch(e){if(S!==mine)return;S.busy=false;S.err=e.message;S.view='results';render();api.usage().then(u=>{S.usage=u;chrome()}).catch(()=>{})}
+ finally{$('#scan').classList.remove('on');URL.revokeObjectURL(shown)}}
+/* Photos are redrawn at 1600px or less. That keeps uploads small and drops location data from phone photos. */
+async function readFile(f){if(!f)return;if(!f.type.startsWith('image/'))return toast('Please choose an image','image');if(f.size>8*1024*1024)return toast('The photo is larger than 8 MB','image');
+ const u=URL.createObjectURL(f);let b=null;
+ try{const i=new Image();i.src=u;await i.decode();const k=Math.min(1,1600/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.naturalWidth*k));c.height=Math.max(1,Math.round(i.naturalHeight*k));
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);b=await new Promise(d=>c.toBlob(d,'image/jpeg',.86))}catch{/* reported below */}
+ URL.revokeObjectURL(u);b?search(b):toast('This photo could not be opened','image')}
+async function runSample(id){const r=await fetch(`products/${id}_cr.webp`).catch(()=>null);if(!r?.ok)return toast('The sample photo could not be loaded','triangle-alert');search(await r.blob())}
+async function openHistory(id){if(S.busy)return;if(S.res?.search.id===id)return openResult(S.res);const mine=S;S.res=null;S.err=null;S.busy=true;S.view='results';render();window.scrollTo({top:0});
+ try{const r=await api.openSearch(id);if(S!==mine)return;S.busy=false;if(S.view==='results')openResult(r);else S.res=keep(r)}
+ catch(e){if(S!==mine)return;S.busy=false;S.err=e.message;S.retry=null;if(S.view==='results')render()}}
+/* ---------------- saved and messages ---------------- */
+async function toggleSave(key){const s=S.sup.get(key),had=S.saved.get(key);if(!s)return;
+ const paint=()=>{$$('[data-save]').filter(b=>b.dataset.save===key).forEach(b=>b.classList.toggle('on',S.saved.has(key)));chrome();if(S.view==='saved')render()};
+ had?S.saved.delete(key):S.saved.set(key,{supplier:s,note:''});paint();
+ try{if(had)await api.unsave(key);else{const row=await api.save(s);if(S.saved.has(key))S.saved.set(key,row)}toast(had?'Removed':'Supplier saved','bookmark')}
+ catch(e){had?S.saved.set(key,had):S.saved.delete(key);paint();oops(e)}}
+async function draft(type){const s=S.sup.get(S.chat),mine=S,chat=S.chat;if(!s||S.busy)return;if(type==='custom'&&!S.text.trim())return toast('Write your message first','message-circle');
+ S.busy=true;render();
+ try{const text=await api.draft({supplier:{product_title:s.product_title,moq:s.moq},type,language:S.lang,text:S.text,product:s.searched_for?.name});if(S.chat===chat)S.text=text}catch(e){oops(e)}
+ if(S!==mine)return;S.busy=false;if(S.view==='messages'){render();$('#msg')?.focus()}}
+const copy=t=>navigator.clipboard?navigator.clipboard.writeText(t).then(()=>true,()=>false):Promise.resolve(false);
+async function sendVia(how){const chat=S.chat,s=S.sup.get(chat),body=S.text.trim();if(!body)return toast('Write your message first','message-circle');
+ const lang=/[\u4e00-\u9fff]/.test(body)?'zh':'en';
+ if(how==='mail')return mailOut(chat,s,lang,body);
+ const copied=copy(body);
+ if(how==='open')window.open(s.listing_url,'_blank','noopener,noreferrer');
+ toast(await copied?(how==='open'?'Copied. Paste it on the listing':'Copied'):'Copying is blocked. Select the text instead','copy');
+ const again=S.msgs.filter(m=>m.supplier_key===chat).at(-1)?.body===body;
+ try{if(!again)S.msgs.push(await api.log(s,lang,body));if(S.chat===chat&&how!=='copy'&&S.text.trim()===body)S.text='';if(S.view==='messages')render();else chrome()}catch(e){oops(e)}}
+/* Emails the text in the box. Only ever called by the Send by email button. */
+async function mailOut(chat,s,lang,body){if(S.busy)return;const mine=S;S.busy=S.sending=true;render();let done=false;
+ try{S.msgs.push(await api.send(chat,lang,body,s.searched_for?.name));done=true}catch(e){if(S===mine)oops(e);const x=await api.messages().catch(()=>null);if(x&&S===mine)S.msgs=x.messages}
+ if(S!==mine)return;S.busy=S.sending=false;if(done){toast('Email sent to '+s.contact.email,'mail');if(S.chat===chat&&S.text.trim()===body)S.text=''}
+ api.usage().then(u=>{if(S===mine){S.usage=u;chrome()}}).catch(()=>{});if(S.view==='messages')render();else chrome()}
+/* ---------------- rendering and events ---------------- */
+function render(){const pos=$$('.filters').map(f=>f.scrollLeft);chrome();document.body.dataset.view=S.view;$('#view').innerHTML=V[S.view]();document.body.classList.toggle('in-thread',!!$('.chat.open'));$$('.filters').forEach((f,i)=>f.scrollLeft=pos[i]||0);
+ const so=$('#sort');if(so){so.value=S.sort;so.onchange=e=>{S.sort=e.target.value;render()}}
+ const m=$('#msgs');if(m)m.scrollTop=m.scrollHeight;const t=$('#msg');if(t)t.oninput=()=>S.text=t.value;
  const d=$('#drop');if(d){d.ondragover=e=>{e.preventDefault();d.classList.add('ov')};d.ondragleave=()=>d.classList.remove('ov');d.ondrop=e=>{e.preventDefault();d.classList.remove('ov');readFile(e.dataTransfer.files[0])}}}
-function readFile(f){if(!f||!f.type.startsWith('image/'))return toast('Please choose an image','image');const r=new FileReader();r.onload=()=>search('bag',r.result);r.readAsDataURL(f)}
 $('#file').onchange=e=>{readFile(e.target.files[0]);e.target.value=''};
-document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-act],[data-sample],[data-save],[data-msg],[data-sup],[data-plat],[data-hist],[data-chat],[data-tpl],[data-copy],#back,#bell,#veil');if(!t)return;const d=t.dataset;
+/* A listing photo that fails to load is removed, which leaves the neutral placeholder behind it. */
+document.addEventListener('error',e=>{if(e.target.classList?.contains('pi'))e.target.remove()},true);
+document.addEventListener('change',async e=>{const row=S.saved.get(e.target.dataset?.note);if(!row?.id)return;
+ try{row.note=(await api.note(row.id,e.target.value)).note;toast('Note saved')}catch(x){oops(x)}});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-act],[data-sample],[data-save],[data-msg],[data-sup],[data-plat],[data-flag],[data-cat],[data-hist],[data-chat],[data-tpl],[data-send],[data-mail],[data-copy],#back,#bell,#veil');if(!t)return;const d=t.dataset;
  if(t.id==='veil')return closeSup();if(t.id==='bell')return go('messages');
  if(t.id==='back'){if(S.view==='messages'&&S.chat&&innerWidth<=980){S.chat=null;return render()}return go('home')}
- if(d.save){e.stopPropagation();S.saved.has(d.save)?(S.saved.delete(d.save),toast('Removed','bookmark')):(S.saved.add(d.save),toast('Factory saved','bookmark'));$$(`[data-save="${d.save}"]`).forEach(b=>b.classList.toggle('on',S.saved.has(d.save)));chrome();if(S.view==='saved')render();return}
- if(d.msg){e.stopPropagation();closeSup();S.chats[d.msg]=S.chats[d.msg]||[];S.chat=d.msg;S.fromMsg=true;return go('messages')}
- if(d.copy){e.stopPropagation();navigator.clipboard&&navigator.clipboard.writeText(d.copy).catch(()=>{});return toast('Copied','copy')}
- if(d.act==='close')return closeSup();if(d.act==='chats'){S.chat=null;return render()}if(d.act==='listing')return toast('Demo: the marketplace listing opens here','external-link');
- if(d.act==='pick')return $('#file').click();if(d.act==='ver'){S.verified=!S.verified;return render()}if(d.act==='lang'){lang=lang==='en'?'zh':'en';return render()}
- if(d.sample)return search(d.sample);if(d.hist){S.pid=d.hist;S.photo=null;return go('results')}
- if(d.plat){S.plat=d.plat;return render()}if(d.chat){S.chat=d.chat;if(S.view!=='messages'){S.fromMsg=true;return go('messages')}return render()}
- if(d.tpl){const s=byId(S.chat);$('#msg').value=TPL[lang][d.tpl].replace('{q}',s.moq*5);return $('#msg').focus()}
+ if(d.save)return toggleSave(d.save);
+ if(d.mail){closeSup();if(S.chat!==d.mail)S.text='';S.chat=d.mail;S.fromMsg=true;go('messages');if(!S.text)draft('price');return}
+ if(d.msg){closeSup();if(S.chat!==d.msg)S.text='';S.chat=d.msg;S.fromMsg=true;return go('messages')}
+ if(d.copy)return copy(d.copy).then(ok=>toast(ok?'Copied':'Copying is blocked here','copy'));
+ if(d.act==='close')return closeSup();if(d.act==='chats'){S.chat=null;return render()}if(d.act==='logout')return logout();if(d.act==='account')return openAccount();if(d.act==='testmail')return testMail();
+ if(d.act==='pick')return $('#file').click();if(d.act==='retry')return search(S.retry);if(d.act==='dropfirst'){S.dropFirst=!S.dropFirst;return render()}
+ if(d.act==='clear'){S.flags.clear();S.plat='All';S.cat='All';return render()}if(d.act==='lang'){S.lang=S.lang==='en'?'zh':'en';return render()}
+ if(d.sample)return runSample(d.sample);if(d.hist)return openHistory(d.hist);
+ if(d.plat){S.plat=d.plat;return render()}if(d.cat){S.cat=d.cat;return render()}if(d.flag){S.flags.has(d.flag)?S.flags.delete(d.flag):S.flags.add(d.flag);return render()}
+ if(d.chat){if(S.chat!==d.chat)S.text='';S.chat=d.chat;if(S.view!=='messages'){S.fromMsg=true;return go('messages')}return render()}
+ if(d.tpl)return draft(d.tpl);if(d.send)return sendVia(d.send);
  if(d.sup)return openSup(d.sup);if(d.go)return go(d.go)});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.id==='drop'){e.preventDefault();$('#file').click()}if(e.key==='Escape')closeSup()});
-/* ---------------- arriving from the landing page ---------------- */
-function arrive(){const q=new URLSearchParams(location.search),sample=q.get('sample'),fid=q.get('factory');history.replaceState(null,'',location.pathname);
- if(q.has('photo')){const p=sessionStorage.getItem('sl-photo');sessionStorage.removeItem('sl-photo');if(p)return search('bag',p)}
- if(PRODUCTS.some(p=>p.id===sample)){if(fid&&byId(fid)){S.pid=sample;go('results');return openSup(fid)}return search(sample)}}
-$('#promo').style.cssText+=';'+bg('hero');render();arrive();
+/* ---------------- login and start ---------------- */
+function showLogin(message=''){S=fresh();closeSup();$('#view').innerHTML='';$('#scan').classList.remove('on');document.body.className='locked';$('#loginerr').textContent=message;$('#password').value=''}
+async function enter(user){const mine=S=fresh(),fail=[];document.body.className='';S.email=user.email||'';$('#av').textContent=(S.email||'?')[0].toUpperCase();render();arrive();
+ const get=(p,f)=>p.then(x=>{if(S===mine)f(x)},e=>fail.push(e));
+ await Promise.all([get(api.usage(),u=>S.usage??=u),get(api.searches(),x=>S.searches=S.searches.length?S.searches:x),get(api.saved(),x=>x.forEach(r=>S.saved.set(r.supplier_key,r))),get(api.messages(),x=>{S.msgs=x.messages;S.test=x.last_test})]);
+ if(S!==mine)return;learn();if(S.searches[0]&&!S.latest)await get(api.openSearch(S.searches[0].id),r=>S.latest??=keep(r));
+ if(S!==mine)return;S.loading=false;if(S.view==='results'&&S.res)chrome();else render();if(fail[0])oops(fail[0])}
+$('#loginform').onsubmit=async e=>{e.preventDefault();const b=$('#enter');if(b.disabled)return;b.disabled=true;$('#loginerr').textContent='';
+ try{enter(await login($('#email').value.trim(),$('#password').value));$('#password').value=''}catch(x){$('#loginerr').textContent=x.message}finally{b.disabled=false}};
+/* Photos and samples chosen on the landing page wait here until the owner is logged in. */
+function arrive(){if(!location.search)return;const q=new URLSearchParams(location.search),sample=q.get('sample');history.replaceState(null,'',location.pathname);
+ if(q.has('photo')){const p=sessionStorage.getItem('sl-photo');sessionStorage.removeItem('sl-photo');if(p?.startsWith('data:image/'))return fetch(p).then(r=>r.blob()).then(readFile)}
+ if(PRODUCTS.some(p=>p.id===sample))runSample(sample)}
+$('#promo').style.cssText+=';'+bg('hero');
+start(showLogin).then(user=>{if(user==='setup'){showLogin('The backend is not set up yet. Add the environment variables listed in the README.');$('#enter').disabled=true}else user==='out'?showLogin():enter(user)},e=>showLogin(e.message));
