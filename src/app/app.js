@@ -53,7 +53,7 @@ const toEur=n=>rules()?.usd_eur?` <small>≈ €${num(n*rules().usd_eur)}</small
 const where=()=>countryOf(rules()?.country||'FR');
 const delivLine=s=>{const l=deliv(s);return l?`<div class="s dl">${ic('truck',14)}≈ ${money(l.total)} delivered to ${esc(where())}</div>`:''};
 function delivCard(s,busy){const l=deliv(s),r=rules();if(!l)return '';
- const china=s.marketplace!=='1688'?'Seller ships from China directly':l.china_known?money(l.china)+' <small>from the listing</small>':busy?'<span class="ns">Loading</span>':'<span class="ns">Not listed yet</span>';
+ const china=s.marketplace!=='1688'?'Seller ships from China directly':l.china_known?`<span>${money(l.china)} <small>from the listing</small></span>`:busy?'<span class="ns">Loading</span>':'<span class="ns">Not listed yet</span>';
  return `<div class="card dv"><div class="r sp"><span class="lbl">Delivered to ${esc(where())}, 1 piece</span>${pill('Estimate','g')}</div>
  <div class="tier"><span>Listed price</span>${money(l.product)}</div><div class="tier"><span>Shipping inside China</span>${china}</div><div class="tier"><span>Air parcel to ${esc(where())} <small>${l.kg} kg × ${money(r.rate_usd_kg)}/kg</small></span>${money(l.freight)}</div><div class="tier"><span>Import VAT ${Math.round(r.vat*100)}%</span>${money(l.vat)}</div>
  <div class="tier tot"><span>Estimated total${l.china_known?'':' <small>without China shipping</small>'}</span><b>${money(l.total)}${toEur(l.total)}</b></div>
@@ -167,8 +167,10 @@ const regionTabs=(r,close)=>{const n=x=>x?.ok?(x.factories||x.companies).length:
 const REGION=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null;
 const countryOf=c=>{try{return REGION?.of(c)||c}catch{return c}};
 /* Europages lists companies and what they make, not stock: there is no price or MOQ, and nothing is said to be this exact item. */
-const euCard=(f,i)=>`<div class="sc eu" style="animation-delay:${Math.min(i,12)*.05}s">
- <div class="im ph0">${ic('factory',34)}${link(f.image)?`<img class="pi" src="${link(f.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`:''}<div class="r sp tp"><div class="r wrap tg">${pill(esc(countryOf(f.country)),'gd','map-pin')}</div></div><div class="r sp bt2">${pill('Europages','k')}${f.quick?pill('Replies within a day','gd'):''}</div></div>
+/* Europages photos sit on Amazon S3. The path form of the address opens on networks that block the bucket's own host name. */
+const s3=u=>String(u||'').replace(/^https:\/\/([a-z0-9-]+)\.s3\.([a-z0-9-]+)\.amazonaws\.com\//,'https://s3.$2.amazonaws.com/$1/');
+const euCard=(f,i)=>`<div class="sc eu\" style="animation-delay:${Math.min(i,12)*.05}s">
+ <div class="im ph0">${ic('factory',34)}${link(f.image)?`<img class="pi" src="${link(s3(f.image))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`:''}<div class="r sp tp"><div class="r wrap tg">${pill(esc(countryOf(f.country)),'gd','map-pin')}</div></div><div class="r sp bt2">${pill('Europages','k')}${f.quick?pill('Replies within a day','gd'):''}</div></div>
  <div class="bd"><h3>${esc(f.product?.name||f.name)}</h3><div class="s el">${esc(f.name)}</div><div class="s r loc">${ic('map-pin',14)}<span class="el">${esc([f.city,countryOf(f.country)].filter(Boolean).join(', '))}</span></div>
  <div class="r tags">${f.types.map(t=>pill(esc(t),t==='Manufacturer'?'o':'g',t==='Manufacturer'?'factory':'')).join('')}${f.founded?pill('Since '+f.founded,'g'):''}${f.staff?pill(esc(f.staff)+' staff','g'):''}</div>
  <div class="s" style="margin-top:auto;padding-top:4px">Price and MOQ: ask the factory</div>
