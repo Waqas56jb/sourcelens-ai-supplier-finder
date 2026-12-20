@@ -36,6 +36,14 @@ export function settings() {
     // Country for AliExpress prices and availability, two letters.
     shipTo: text('SHIP_TO', 'FR').toUpperCase(),
     maxRunCostUsd: number('MAX_RUN_COST_USD', 0.03),
+    // Estimated delivery to the buyer's country (SHIP_TO): air parcel rate per kg, the smallest weight charged and import VAT.
+    // Default: a forwarder's 2026 China-France small-parcel quote of about $9.7 per kg. Set your own agent's rate here.
+    shipRateUsdKg: number('SHIP_RATE_USD_PER_KG', 10),
+    shipMinKg: number('SHIP_MIN_KG', 0.5),
+    importVat: number('IMPORT_VAT', 0.2),
+    // Suppliers found on the wider web (company sites, directories, distributors), for the Web tab. 0 switches it off.
+    webSearches: Math.min(10, number('WEB_SEARCHES', 6)),
+    webModel: text('WEB_MODEL', 'gpt-5.4-mini'),
     // European manufacturers asked from Europages per search, for the Europe tab. 0 switches the tab off.
     europeResults: Math.min(40, number('EUROPE_RESULTS', 15)),
     // Listing photos compared with the buyer's photo, and how many of the closest get the strict check.

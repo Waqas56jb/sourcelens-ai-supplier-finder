@@ -17,6 +17,7 @@ Look only at the product itself. Ignore people, background, props and packaging.
 - terms_zh: 3 to 6 Chinese words for its material, colour, style or features, as they appear in listing titles.
 - accessory_en and accessory_zh: words that show a listing sells only an accessory, spare part or cover for this product and not the product itself. For headphones: "ear pads", "headphone stand", "replacement cable". 4 to 8 in each language. Never words for other full products, for a set that includes this product, or for a feature it has.
 - confidence: 0 to 100, how sure you are of the product type. Use under 20 if there is no product.
+- weight_kg: your estimate of the shipping weight of one piece in its usual retail packaging, in kilograms, e.g. 0.7 for a hoodie, 0.25 for a watch in its box, 0.45 for a phone in its box.
 - is_branded: true only when a brand name or logo is visible. brand: that name, otherwise empty. brand_known: true for a trademark that shoppers know, such as Nike, Gucci, Casio or Zara; false for an unknown shop label.`
 
 const list = { type: 'array', items: { type: 'string' } }, whole = { type: 'integer' }
@@ -25,7 +26,7 @@ export const object = (properties) => ({ type: 'object', properties, required: O
 const FIELDS = {
   product_name: { type: 'string' }, category: { type: 'string', enum: CATEGORIES }, material: { type: 'string' }, colour: { type: 'string' },
   attributes: list, keywords_en: { type: 'string' }, keywords_zh: { type: 'string' }, nouns_en: list, nouns_zh: list, terms_zh: list,
-  accessory_en: list, accessory_zh: list, confidence: { type: 'integer' }, is_branded: { type: 'boolean' }, brand: { type: 'string' }, brand_known: { type: 'boolean' },
+  accessory_en: list, accessory_zh: list, weight_kg: { type: 'number' }, confidence: { type: 'integer' }, is_branded: { type: 'boolean' }, brand: { type: 'string' }, brand_known: { type: 'boolean' },
   box: object({ x1: whole, y1: whole, x2: whole, y2: whole }),
 }
 const SCHEMA = object(FIELDS)
@@ -118,6 +119,8 @@ export async function identify(image, spent, source = null) {
       is_branded, brand: (is_branded && brand) || null, brand_known: raw.brand_known !== false || !brand,
       nouns_en: words(raw.nouns_en, 6), nouns_zh: words(raw.nouns_zh, 6), terms_zh: words(raw.terms_zh, 6),
       accessory_en: words(raw.accessory_en, 8), accessory_zh: words(raw.accessory_zh, 8),
+      // An estimate for the delivery cost. Anything outside 10 g to 30 kg is not used.
+      weight_kg: Number(raw.weight_kg) >= 0.01 && Number(raw.weight_kg) <= 30 ? Math.round(Number(raw.weight_kg) * 100) / 100 : null,
       box: raw.box || null,
     },
   }

@@ -101,5 +101,6 @@ export function addDetails(supplier, raw) {
     small_orders: moq === null ? null : moq <= 10, dropshipping, lead_time_days: whole(raw.lead_time) ?? supplier.lead_time_days,
     images: photos(supplier.product_image, raw.images || [], supplier.images || []), stock: whole(raw.stock), detailed: true,
     factory_account: yes(raw.factory_account), borrowed_photos: yes(raw.borrowed_photos) ?? supplier.borrowed_photos ?? null, own_design: raw.own_design === true,
+    china_shipping_cny: Number.isFinite(raw.china_shipping) && raw.china_shipping >= 0 ? raw.china_shipping : null, ships_from: clean(raw.ships_from, 40) || null,
   }
 }

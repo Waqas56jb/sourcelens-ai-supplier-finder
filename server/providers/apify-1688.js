@@ -26,6 +26,8 @@ const toDetails = (r) => ({
   id: String(r.offerId), price_min: r.priceMin ?? r.price, price_max: r.priceMax ?? r.price, currency: r.currency, price_tiers: r.priceTiers,
   moq: r.minOrderQuantity, moq_unit: r.unit, images: r.images, stock: r.stockAvailable, lead_time: r.deliveryDays,
   dropshipping: r.dropshippingSupported,
+  // What the seller charges to send it inside China, in yuan, and where it ships from.
+  china_shipping: r.shippingFeeCny, ships_from: r.shipsFrom,
   // Every photo of the listing, with the ones of its colours, to compare with the shop's own photos.
   gallery: [...(r.images || []), ...(r.variants || []).map((v) => v.imageUrl)].filter(Boolean),
   factory_account: r.supplier?.isFactory, borrowed_photos: borrowed([...(r.images || []), ...(r.variants || []).map((v) => v.imageUrl)], r.supplier?.memberId),

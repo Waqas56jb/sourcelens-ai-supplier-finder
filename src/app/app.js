@@ -6,6 +6,7 @@ import {api,start,login,logout} from './api.js'
 import {redraw,cropFrame} from './crop.js'
 import {byOrder} from '../shared/order.js'
 import {isMaker,roleOf} from '../shared/role.js'
+import {landed} from '../shared/landed.js'
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e.dataset.s||20));
@@ -16,7 +17,7 @@ document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e
    saved    Map of supplier key -> saved row {id, supplier, note}
    cmp      suppliers picked for the comparison
    opening  1688 listings whose details are being loaded, tried: those already asked for
-   region   the results tab: 'china' (marketplaces) or 'europe' (European manufacturers) */
+   region   the results tab: 'china' (marketplaces), 'europe' (European manufacturers) or 'web' (suppliers on the wider web) */
 const fresh=()=>({view:'home',res:null,latest:null,searches:[],saved:new Map(),msgs:[],email:'',test:null,sup:new Map(),usage:null,loading:true,err:null,retry:null,
  plat:'All',region:'china',flags:new Set(),cat:'All',dropFirst:false,sort:'first',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),chat:null,text:'',lang:'en',busy:false,open:null});
 let S=fresh();
@@ -44,6 +45,19 @@ const placeOf=s=>esc(s.location_en||s.location||'');
 /* 1688 gives the MOQ only on the listing page, so those listings are opened when it matters. */
 const unopened=s=>s.marketplace==='1688'&&!s.detailed&&s.moq==null;
 const moqText=s=>moq(s)?'MOQ '+moq(s):S.opening.has(s.key)?'Loading MOQ':unopened(s)&&!S.tried.has(s.key)?'MOQ in details':'MOQ not specified';
+/* Estimated price of one piece delivered to the buyer's country (src/shared/landed.js). Only the price and the China
+   shipping come from the seller, so it is always called an estimate. */
+const rules=()=>S.res?.shipping||S.latest?.shipping;
+const deliv=s=>landed(s,{category:s.searched_for?.category||s.category,attributes:{weight_kg:s.searched_for?.weight_kg}},rules());
+const toEur=n=>rules()?.usd_eur?` <small>≈ €${num(n*rules().usd_eur)}</small>`:'';
+const where=()=>countryOf(rules()?.country||'FR');
+const delivLine=s=>{const l=deliv(s);return l?`<div class="s dl">${ic('truck',14)}≈ ${money(l.total)} delivered to ${esc(where())}</div>`:''};
+function delivCard(s,busy){const l=deliv(s),r=rules();if(!l)return '';
+ const china=s.marketplace!=='1688'?'Seller ships from China directly':l.china_known?money(l.china)+' <small>from the listing</small>':busy?'<span class="ns">Loading</span>':'<span class="ns">Not listed yet</span>';
+ return `<div class="card dv"><div class="r sp"><span class="lbl">Delivered to ${esc(where())}, 1 piece</span>${pill('Estimate','g')}</div>
+ <div class="tier"><span>Listed price</span>${money(l.product)}</div><div class="tier"><span>Shipping inside China</span>${china}</div><div class="tier"><span>Air parcel to ${esc(where())} <small>${l.kg} kg × ${money(r.rate_usd_kg)}/kg</small></span>${money(l.freight)}</div><div class="tier"><span>Import VAT ${Math.round(r.vat*100)}%</span>${money(l.vat)}</div>
+ <div class="tier tot"><span>Estimated total</span><b>${money(l.total)}${toEur(l.total)}</b></div>
+ <p class="s">The weight is estimated from the product. The air rate is an average 2026 China to ${esc(where())} parcel price; your shipping agent's quote can differ, and some products pay customs duty too.</p></div>`}
 /* Only a score from the visual check counts as a match score. */
 const scoreOf=s=>s.match?s.match_score:null;
 const MATCH={same:'Same product',similar:'Very similar',different:'Less similar'};
@@ -55,7 +69,7 @@ let tt;function toast(t,i='check'){const e=$('#toast');e.innerHTML=ic(i,16,2.6)+
 const oops=e=>toast(e.message,'triangle-alert');
 const spin=t=>`<div class="card wait"><div class="stp on"><i></i>${t}</div></div>`;
 /* Remembers the suppliers of a search together with the product they were found for. */
-function keep(res){res.results.forEach(s=>{s.searched_for={name:res.search.product_name,category:res.search.category};S.sup.set(s.key,s)});return res}
+function keep(res){res.results.forEach(s=>{s.searched_for={name:res.search.product_name,category:res.search.category,weight_kg:res.search.attributes?.weight_kg||null};S.sup.set(s.key,s)});return res}
 /* Suppliers from history, messages and saved rows can be opened too. */
 function learn(){const add=(k,s)=>{if(s&&!S.sup.has(k))S.sup.set(k,s)};
  S.searches.forEach(h=>h.top.forEach(s=>{s.searched_for={name:h.product_name,category:h.category};add(s.key,s)}));S.saved.forEach((x,k)=>add(k,x.supplier));S.msgs.forEach(m=>add(m.supplier_key,m.supplier))}
@@ -116,7 +130,7 @@ const card=({s,all},i,r)=>{const has=k=>all.some(x=>x.key===k),low=s.key===r.che
  <div class="im ph0 ${low?'best':''}">${ic('image',34)}${img(s)}<div class="r sp tp"><div class="r wrap tg">${low?pill('Lowest price','o'):''}${scoreOf(s)!=null?pill(s.match_score+'% match','gd',best?'check':''):''}</div><button class="ib s ${S.saved.has(s.key)?'on':''}" data-save="${esc(s.key)}" aria-label="Save">${ic('bookmark',16)}</button></div><div class="r sp bt2">${pill(esc(s.marketplace),'k')}${s.verified?pill('Verified','gd','badge-check'):''}</div></div>
  <div class="bd"><h3>${titleOf(s)}</h3><div class="s el">${nameOf(s)}</div>${s.location?`<div class="s r loc">${ic('map-pin',14)}<span class="el">${placeOf(s)}</span></div>`:''}<div class="s only-m">${esc(s.marketplace)}${s.verified?' · Verified':''}</div>
  <div class="r tags">${checkPill(s)}${dropPill(s)}${typePill(s)}${pill(moqText(s),s.moq===1?'o':'g')}${s.other_colour?pill('Other colour shown','g'):''}${more?`<button class="pill p" data-sup="${esc(s.key)}" data-more="1">+${more} more ${more===1?'listing':'listings'}</button>`:''}${r.compared&&shown(s)?cmpPill(s):''}</div>
- <div class="price" style="margin-top:auto;padding-top:4px">${price(s)}</div>
+ <div class="price" style="margin-top:auto;padding-top:4px">${price(s)}</div>${delivLine(s)}
  <div class="r acts"><button class="btn sm grow" data-sup="${esc(s.key)}">View supplier</button><button class="ib o" style="width:46px;height:46px" data-msg="${esc(s.key)}" aria-label="Message">${ic('message-circle',18)}</button></div></div></div>`};
 /* Someone who sells one or two pieces can supply single customer orders, also when the listing does not say dropshipping. */
 const single=s=>s.dropshipping===true||(s.moq!=null&&s.moq<=2);
@@ -149,7 +163,7 @@ function leadCard(r){const l=(r.leads||[]).map(x=>({...x,s:S.sup.get(x.key)})).f
  return `<section class="card leads"><div><h2>Strongest factory leads</h2><p class="s">Evidence, not proof. Ask them if they make this product.</p></div>${l.map(x=>`<button class="li" data-sup="${esc(x.key)}">${thumb(x.s)}<div class="grow"><b class="el">${nameOf(x.s)}</b><span class="r wrap">${[x.photo&&'Same photos as the shop',x.same&&'Same product',x.label&&`Uses the name ${brand}`,x.checked?'Verified factory':(x.maker&&'Listed as factory'),x.design&&'Says it is its own design',x.earlier&&`Matched ${x.earlier} other ${x.earlier===1?'product':'products'} of yours`,x.s.moq!=null&&'MOQ '+moq(x.s)].filter(Boolean).map(t=>pill(t,'g')).join('')}</span></div><div class="price sm">${usd(x.s)}</div></button>`).join('')}</section>`}
 /* ---------------- Europe ---------------- */
 /* Two tabs: marketplace suppliers, which are mostly in China, and manufacturers in Europe for shorter delivery. */
-const regionTabs=(r,close)=>{const e=r.europe,n=e?.ok?e.factories.length:null;return `<div class="seg" role="tablist" aria-label="Where the suppliers are">${[['china','Factories in China',close,'factory'],['europe','Factories in Europe',n,'globe']].map(([k,t,c,i])=>`<button role="tab" class="${S.region===k?'on':''}" data-region="${k}" aria-selected="${S.region===k}">${ic(i,17)}<span>${t}</span>${c!=null?`<b>${c}</b>`:''}</button>`).join('')}</div>`};
+const regionTabs=(r,close)=>{const n=x=>x?.ok?(x.factories||x.companies).length:null;return `<div class="seg" role="tablist" aria-label="Where the suppliers are">${[['china','Factories in China','China',close,'factory'],['europe','Factories in Europe','Europe',n(r.europe),'globe'],['web','Websites & distributors','Web',n(r.web),'link']].map(([k,a,t,c,i])=>`<button role="tab" class="${S.region===k?'on':''}" data-region="${k}" aria-selected="${S.region===k}" aria-label="${a}">${ic(i,17)}<span><i class="lg">${a}</i><i class="sh">${t}</i></span>${c!=null?`<b>${c}</b>`:''}</button>`).join('')}</div>`};
 const REGION=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null;
 const countryOf=c=>{try{return REGION?.of(c)||c}catch{return c}};
 /* Europages lists companies and what they make, not stock: there is no price or MOQ, and nothing is said to be this exact item. */
@@ -165,6 +179,22 @@ function europeView(r){const e=r.europe,q=r.search;
  if(!e.factories.length)return note('globe',`<b>No manufacturer in Europe came back for “${esc(e.query)}”.</b> The European directory has no company that shows this kind of product. The factories in China are in the other tab.`);
  return `${note('globe',`<b>${count(e.factories.length).replace('supplier','manufacturer')} in Europe that make ${esc(e.query)} products.</b> They come from Europages, the European business directory, and usually make to order. None of them is shown to sell this exact item, so send them your photo. Prices and MOQ are not listed. Delivery inside Europe is shorter than from China.`)}
  ${head('Manufacturers in Europe',e.factories.length)}<div class="grid">${e.factories.map(euCard).join('')}</div>`}
+/* ---------------- web ---------------- */
+/* Companies found on websites, directories and brand pages. Each one comes with the page that shows it. */
+const WTYPE={brand_owner:['Brand owner','k','badge-check'],licensee:['Brand licensee','k','badge-check'],manufacturer:['Manufacturer','o','factory'],authorized_distributor:['Authorized distributor','k','badge-check'],wholesaler:['Wholesaler','g','package'],directory:['Directory listing','g','link'],retailer:['Shop','g','package']};
+const WMATCH={same_product:'Same product',same_brand:'Same brand',same_type:'Same kind of product'};
+const webRow=(c,i)=>{const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return ''}},go=(u,t,ico='external-link')=>link(u)?`<a class="pill bgp" href="${link(u)}" target="_blank" rel="noopener noreferrer">${ic(ico,14)}${t}</a>`:'';
+ return `<article class="card wb" style="animation-delay:${Math.min(i,12)*.04}s"><div class="r sp wrap"><div class="grow" style="min-width:0"><h3>${esc(c.name)}</h3><span class="s">${esc(c.country||'Country not specified')}${c.website?' · '+esc(host(c.website)):''}</span></div><div class="r wrap" style="gap:6px">${pill(...WTYPE[c.type])}${pill(WMATCH[c.match],c.match==='same_product'?'o':'g')}</div></div>
+ ${c.evidence?`<blockquote>“${esc(c.evidence)}”<cite>${esc(c.source_site)}</cite></blockquote>`:''}
+ <div class="r wrap ct">${c.email?`<a class="pill" href="mailto:${esc(c.email)}">${ic('mail',14)}${esc(c.email)}</a>`:''}${c.phone?`<a class="pill" href="tel:${esc(c.phone.replace(/[^+\d]/g,''))}">${ic('phone',14)}${esc(c.phone)}</a>`:''}${c.min_order?pill('Min. order: '+esc(c.min_order),'g'):''}</div>
+ <div class="r wrap" style="gap:6px">${go(c.website,'Website')}${go(c.source_url,'Proof page','badge-check')}${c.contact_url&&c.contact_url!==c.website?go(c.contact_url,'Contact page','message-circle'):''}</div></article>`};
+function webView(r){const w=r.web,q=r.search,brand=q.attributes?.is_branded&&q.attributes.brand;
+ if(!w)return note('link','<b>The wider web was not searched for this product yet.</b> Searches made from now on include it. Search again to see the suppliers found on websites and directories.',q.image_url?again:'');
+ if(!w.ok)return note('triangle-alert',`<b>${esc(w.reason)}.</b> The marketplace results are not affected. Search again in a few minutes.`,q.image_url?again:'');
+ if(!w.companies.length)return note('link',`<b>No supplier for “${esc(w.query)}” came back from websites and directories.</b> The marketplace results are in the other tabs.`);
+ const genuine=w.companies.filter(c=>['brand_owner','licensee','manufacturer','authorized_distributor','wholesaler'].includes(c.type)).length;
+ return `${note('link',`<b>${w.companies.length} ${w.companies.length===1?'company':'companies'} found on company websites, directories and brand pages${genuine?`, ${genuine} of them ${brand?'the brand, its distributors or wholesalers':'manufacturers or wholesalers'}`:''}.</b> Each one comes with the page that shows it: open “Proof page” to check before you buy.${brand?` For a genuine ${esc(brand)} product, buy from the brand or its authorized distributors. They usually sell to registered companies.`:''}`)}
+ ${head('Suppliers on the web',w.companies.length)}<div class="wbl">${w.companies.map(webRow).join('')}</div>`}
 const linkCards=r=>`<div class="links">${r.links.map(l=>`<a class="li" href="${link(l.url)}" target="_blank" rel="noopener noreferrer"><div class="th o">${ic('external-link',20)}</div><div class="grow"><b>Search on ${esc(l.marketplace)}</b><small class="el">${esc(l.keywords)}</small></div><span class="e">${ic('chevron-right',18)}</span></a>`).join('')}</div>`;
 V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div class="th o">${ic('triangle-alert',22)}</div><div class="grow"><h3>${S.retry?'The search did not finish':'This search did not open'}</h3><p class="s">${esc(S.err)}</p></div><div class="r wrap">${S.retry?'<button class="btn o sm" data-act="retry">Try again</button>':''}<button class="btn sm" data-act="pick">Choose another photo</button></div></div></div>`;
  if(!S.res)return S.loading||S.busy?spin('Loading results'):empty('No results yet','bag_pe','home','Start a search');
@@ -180,7 +210,7 @@ V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div cl
   ${about.length?`<div class="card at"><div class="lbl">Detected</div><div class="r wrap" style="gap:6px">${about.map(x=>`<span class="pill" style="background:var(--bg)">${esc(x)}</span>`).join('')}</div></div>`:''}
  </div><div style="display:flex;flex-direction:column;gap:14px;min-width:0">
   ${regionTabs(r,close)}
-  ${S.region==='europe'?europeView(r):`
+  ${S.region==='europe'?europeView(r):S.region==='web'?webView(r):`
   ${a.is_branded?`<div class="card pe note"><div class="th o">${ic('badge-check',22)}</div><p class="grow">${r.compared&&n&&!r.counts.same
    ?`<b>${a.brand?esc(a.brand):'This'} is a brand, and its exact design was not found.</b> Brands often have designs made only for them, which factories do not offer to others. The closest designs are below.${maker?' Suppliers with a private label option may make a similar one for you.':''}`
    :`<b>${a.brand?esc(a.brand)+' branding was seen in this photo.':'This looks like a branded product.'}</b> Results are wholesalers, resellers or compatible products. Verify the seller before you buy.`}</p>${!r.counts.same&&maker?`<button class="btn sm" data-flag="private_label">${ic('sparkles',16)}${S.flags.has('private_label')?'Show all':'Show private label'}</button>`:''}</div>`:''}
@@ -207,7 +237,7 @@ V.compare=()=>{const r=S.res;if(!r)return empty('Nothing to compare yet','bag_pe
  const least=f=>{const v=l.map(f).filter(n=>n!=null);return v.length>1?Math.min(...v):null},lp=least(realPrice),lm=least(s=>s.moq);
  const win=(on,h,t)=>on?`<span class="win">${h}</span><small>${t}</small>`:h;
  const rows=[['Match',s=>`${MATCH[s.match]}<small>${s.match_score}%${s.other_colour?', other colour':''}</small>`],['Price',s=>win(lp!=null&&realPrice(s)===lp,price(s),'Lowest price')+(s.price_check?'<small>Check price</small>':'')],['MOQ',s=>win(lm!=null&&s.moq===lm,moq(s)||(S.opening.has(s.key)?'<span class="ns">Loading</span>':NS),'Lowest MOQ')],
-  ['Supplier type',s=>roleText(s)||NS],['Dropshipping',s=>yesNo(s.dropshipping)],['Private label',s=>yesNo(s.private_label)],['Location',s=>placeOf(s)||NS],['Verified',s=>yesNo(s.verified)],['Marketplace',s=>esc(s.marketplace)],
+  ['Delivered to '+where(),s=>{const l=deliv(s);return l?money(l.total)+'<small>estimate</small>':NS}],['Supplier type',s=>roleText(s)||NS],['Dropshipping',s=>yesNo(s.dropshipping)],['Private label',s=>yesNo(s.private_label)],['Location',s=>placeOf(s)||NS],['Verified',s=>yesNo(s.verified)],['Marketplace',s=>esc(s.marketplace)],
   ['Listing',s=>link(s.listing_url)?`<a class="pill bgp" href="${link(s.listing_url)}" target="_blank" rel="noopener noreferrer">${ic('external-link',14)}Open</a>`:NS]];
  return `<div class="cmpv fade"><div class="card pick"><div class="r sp wrap"><h3>${esc(r.search.product_name)}</h3><span class="s">${l.length} of ${MOST} selected</span></div><div class="chips">${choice.map(s=>{const on=S.cmp.has(s.key);return `<button class="chip ${on?'on':''}" data-cmp="${esc(s.key)}" aria-pressed="${on}" aria-label="${nameOf(s)}, ${MATCH[s.match]}">${thumb(s)}<span><b class="el">${nameOf(s)}</b><small class="el">${usd(s)} · ${MATCH[s.match]}</small></span></button>`}).join('')}</div></div>
  ${l.length?`<div class="card cmpt"><div class="cmps" tabindex="0" role="region" aria-label="Comparison table"><table style="--n:${l.length}"><thead><tr><th><span class="vh">Detail</span></th>${l.map(s=>`<th scope="col"><div class="im ph0">${ic('image',28)}${img(s)}<button class="ib s gd" data-cmp="${esc(s.key)}" aria-label="Remove ${nameOf(s)}">${ic('x',15)}</button></div><button class="nmb" data-sup="${esc(s.key)}">${nameOf(s)}</button></th>`).join('')}</tr></thead><tbody>${rows.map(([t,f])=>`<tr><th scope="row">${t}</th>${l.map(s=>`<td>${f(s)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>
@@ -280,6 +310,7 @@ function openSup(key){const s=S.sup.get(key);if(!s)return toast('These details a
   <div class="price pb">${price(s)}</div>${s.price_eur_min!=null?`<div class="s">≈ ${range(s.price_eur_min,s.price_eur_max,'EUR')}</div>`:''}
   ${s.price_check?'<div class="s">Far below similar listings, so it may be a placeholder. Ask the supplier for the real price.</div>':''}
   ${(s.price_tiers||[]).map(t=>`<div class="tier"><span>${t.min_quantity.toLocaleString('en-US')}+ ${unit}</span>${money(t.price,s.currency||'')}</div>`).join('')}</div>
+ ${delivCard(s,busy)}
  <dl class="card facts">${facts.map(([l,v])=>`<div><dt>${l}</dt><dd>${v==null||v===''?NS:v}</dd></div>`).join('')}</dl>
  ${others.length?`<div class="grp oth"><div class="lbl">More listings from this supplier</div>${others.slice(0,8).map(x=>`<button class="li" data-sup="${esc(x.key)}">${thumb(x)}<div class="grow"><b class="el">${titleOf(x)}</b><small class="el">${MATCH[x.match]} · ${moqText(x)}</small></div><div class="price sm">${usd(x)}</div></button>`).join('')}</div>`:''}
  <div class="grp">${contacts||`<div class="li"><div class="th o" style="width:46px;height:46px">${ic('user',18)}</div><div class="grow"><b>Not specified</b><small>No phone, email or WeChat in this listing</small></div></div>`}</div>

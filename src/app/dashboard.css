@@ -266,3 +266,20 @@ main{max-width:1560px;width:100%}
 .seg button:not(.on):hover{background:var(--bg)}
 .sc.eu .acts .btn{gap:6px;text-decoration:none}.sc.eu .bt2{justify-content:flex-start;flex-wrap:wrap;gap:6px}
 @media (max-width:560px){.seg button{font-size:13px;gap:6px;height:44px}.seg button svg{display:none}}
+/* Websites and distributors tab */
+.wbl{display:flex;flex-direction:column;gap:12px}
+.card.wb{display:flex;flex-direction:column;gap:12px;animation:up .5s cubic-bezier(.2,.8,.2,1) both}
+.card.wb h3{font-size:18px;overflow-wrap:anywhere}.card.wb>.r:first-child{gap:8px 12px}.card.wb>.r:first-child>.grow{flex:1 1 240px}
+.card.wb blockquote{margin:0;padding:12px 16px;border-radius:18px;background:var(--bg);font-size:14px;line-height:1.45}
+.card.wb blockquote cite{display:block;margin-top:6px;font-style:normal;font-size:12px;color:var(--mut)}
+.card.wb .ct:empty{display:none}.card.wb .ct .pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.card.wb a.pill{text-decoration:none}
+/* Price delivered to the buyer's country */
+.s.dl{display:flex;align-items:center;gap:6px;color:var(--ink);font-weight:600}.s.dl svg{color:var(--or);flex:none}
+.card.dv{display:flex;flex-direction:column;gap:2px}.card.dv .lbl{margin-bottom:6px}
+.card.dv .tier{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--ln);font-size:14px}
+.card.dv .tier small{color:var(--mut);font-weight:500}.card.dv .tier.tot{border:0;font-size:16px}.card.dv .tier.tot b{font-size:20px}
+.card.dv p.s{margin-top:6px;font-size:12px}
+.seg{grid-template-columns:repeat(3,1fr)}
+.seg i{font-style:normal}.seg i.sh{display:none}
+@media (max-width:1180px){.seg i.lg{display:none}.seg i.sh{display:inline}}

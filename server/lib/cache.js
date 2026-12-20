@@ -2,8 +2,8 @@ import { must } from './db.js'
 import { activeProviders } from '../providers/index.js'
 
 const DAYS = 7
-/** Goes up when searches start to store something older ones do not have. Since 2 the photos are compared, since 3 there are factory leads, since 4 factories in Europe. */
-export const VERSION = 4
+/** Goes up when searches start to store something older ones do not have. Since 2 the photos are compared, since 3 there are factory leads, since 4 factories in Europe, since 5 suppliers on the web and the shipping weight. */
+export const VERSION = 5
 
 /** A search that missed one of today's marketplaces, or could not search it, is worth running again. */
 const complete = (sources = []) => activeProviders().every((p) => sources.some((x) => x.ok && x.marketplace === p.marketplace))

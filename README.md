@@ -85,6 +85,11 @@ npm run dev                   # serves the pages and /api together
 | `MAX_IMAGE_RESULTS` | `60` | Listings per photo search, up to 60 |
 | `MAX_KEYWORD_RESULTS` | `10` | Listings per keyword search, up to 60 |
 | `MAX_RUN_COST_USD` | `0.03` | Hard ceiling for one marketplace run |
+| `WEB_SEARCHES` | `6` | Web searches the AI may run per product for the Websites & distributors tab (about $0.10 per product with `WEB_MODEL`). `0` hides the tab |
+| `WEB_MODEL` | `gpt-5.4-mini` | OpenAI model that runs the web search |
+| `SHIP_RATE_USD_PER_KG` | `10` | Air parcel rate to the `SHIP_TO` country for the delivered price estimate. Put your shipping agent's rate here |
+| `SHIP_MIN_KG` | `0.5` | Smallest weight a parcel is charged for |
+| `IMPORT_VAT` | `0.2` | Import VAT added to the delivered price estimate (France: 20%) |
 | `EUROPE_RESULTS` | `15` | European manufacturers asked from Europages per search (about $0.006 each). `0` hides the Europe tab |
 | `MAX_SEARCHES_PER_DAY` | `0` | Daily search limit. `0` means unlimited, here and below |
 | `MAX_VISION_CALLS_PER_DAY` | `0` | Daily limit for reading photos |
@@ -146,6 +151,10 @@ In testing, SHEIN, Amazon.com, IKEA and Shopify shops such as Soundcore worked. 
 Same product first, then very similar ones. Inside each group: MOQ 1, then dropshipping, MOQ 2, MOQ up to 10, MOQ not known yet, larger quantities. Inside each of those the closest matches and then the lowest prices come first. Lowest price, lowest MOQ and best match can be chosen instead.
 
 **Strongest factory leads** lists up to three companies with evidence: their 1688 listing has the same photographs as the shop page (also when only the colour was changed), they sell the same product and have a factory account, they matched other products you searched, or they use the product's label in their own 1688 listings (for an unknown label, one extra keyword search of about $0.01). It is evidence, not proof: photographs can be copied, and many 1688 resellers also call themselves a factory. Famous brands get no leads, because sellers of their designs on these marketplaces are not their factories.
+
+**Websites & distributors** (`server/lib/websearch.js`): the third tab searches beyond the marketplaces with OpenAI's web search: brand owners and licensees, manufacturers, authorized distributors and wholesalers on company websites, brand pages, industrial directories and supplier databases. For branded products it looks for genuine sources only. The AI may report only what a page it found says, and every company comes with that page ("Proof page"); a company whose page the search did not visit, and anything on a consumer marketplace, is dropped.
+
+**Delivered price** (`src/shared/landed.js`): every supplier shows an estimated price of one piece delivered to the `SHIP_TO` country: the listed price, the seller's shipping inside China when the 1688 listing gives it, air parcel shipping (the AI's estimate of the packed weight × `SHIP_RATE_USD_PER_KG`) and import VAT. Only the price and the China shipping come from the seller, so the app always calls the total an estimate.
 
 **Factories in Europe** (`server/providers/apify-europages.js`): the results page has two tabs. *Factories in China* holds the marketplace results. *Factories in Europe* lists manufacturers from Europages, the European business directory, searched by the product's name at the same time as the marketplaces. Europages has no photo search and no prices, so a company is kept only when a product it shows, its main categories or its description name this kind of product, and parts or accessories for it do not count. These companies usually make to order: the app never says they sell the exact item.
 
