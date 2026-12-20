@@ -134,7 +134,7 @@ main{max-width:1560px;width:100%}
  /* compact product summary, so factories show without scrolling */
  .res{gap:14px}.res .pc{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px}
  .res .pc .ph{aspect-ratio:auto;min-height:124px;border-radius:28px;padding:8px}.ph .bar,.ph .pill{display:none}.ph .r{justify-content:flex-end}
- .cf{padding:14px;gap:12px;border-radius:28px}.cf .gauge{zoom:.74}.cf .pn{font-weight:700;font-size:16px;line-height:1.15;letter-spacing:-.015em;margin-bottom:4px}.cf .lbl{display:none}.cf>div:last-child>div:nth-child(3){font-size:22px!important}
+ .cf{padding:14px;gap:12px;border-radius:28px}.cf .gauge{zoom:.74}.cf .pn{font-weight:700;font-size:16px;line-height:1.15;letter-spacing:-.015em;margin-bottom:4px}.cf .lbl{font-size:10px}.cf>div:last-child>div:nth-child(3){font-size:22px!important}
  .at{grid-column:1/-1;padding:0;background:none;border-radius:0;overflow:visible}.at .lbl{display:none}.at .r{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}.at .pill{background:#fff!important}
  .filters{margin-inline:-16px;padding:6px 16px;position:sticky;top:0;z-index:6;background:var(--bg)}
  /* factory cards become rows */
