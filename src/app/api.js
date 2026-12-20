@@ -77,7 +77,7 @@ export const api = {
     const body = new FormData()
     photo.link ? body.append('image_url', photo.link) : body.append('image', photo, 'photo')
     if (cropped) body.append('cropped', '1')
-    const res = await request('/api/search', { method: 'POST', body, headers: { accept: 'application/x-ndjson' }, timeout: 240000 })
+    const res = await request('/api/search', { method: 'POST', body, headers: { accept: 'application/x-ndjson' }, timeout: 310000 })
     const reader = res.body.getReader(), decoder = new TextDecoder()
     let rest = ''
     for (;;) {

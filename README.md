@@ -1,8 +1,8 @@
 # SourceLens
 
-A private supplier finder. Upload a product photo or paste an image link. The app finds the product in the photo, searches wholesale marketplaces by photo, and compares every listing photo with yours. Suppliers of the same product come first, then very similar ones, cheapest first. You can filter them, compare up to six side by side, save suppliers with notes and prepare inquiry messages in English or Chinese.
+A private supplier finder. Upload a product photo, or paste a link to a product page or a picture. The app finds the product in the photo, searches wholesale marketplaces by photo, and compares every listing photo with yours. Suppliers of the same product come first, then very similar ones, and inside each group suppliers with MOQ 1 lead. You can filter them, compare up to six side by side, save suppliers with notes and prepare inquiry messages in English or Chinese.
 
-Results are the closest matches found, not every supplier there is. The app never claims to have found the original factory, and it shows "Not specified" for anything a listing does not publish.
+Results are the closest matches found, not every supplier there is. The app shows its strongest factory leads with the evidence for them, never claims to have found the original factory, and it shows "Not specified" for anything a listing does not publish.
 
 | Path | What it is |
 |---|---|
@@ -11,6 +11,7 @@ Results are the closest matches found, not every supplier there is. The app neve
 | `api/` | Vercel functions, one file per route |
 | `server/lib/` | Reading photos, visual check (`visual.js`), normalising, ranking, cache, database, login |
 | `server/providers/` | One file per marketplace data source |
+| `src/shared/order.js` | The order of results, used by the server and the app |
 | `supabase/schema.sql` | Tables, access rules, daily counters and the photo bucket |
 
 ## Setup
@@ -107,6 +108,7 @@ Daily counters reset at 00:00 UTC. Searches, AI calls, marketplace calls and the
 | `apify-aliexpress` | [piotrv1001/aliexpress-image-search-scraper](https://apify.com/piotrv1001/aliexpress-image-search-scraper) | Photo, single pieces | $0.02 per photo |
 | `apify-made-in-china` | [automation-lab/made-in-china-scraper](https://apify.com/automation-lab/made-in-china-scraper) | English keywords | $0.001 per run + $0.0009 per result |
 | `apify-dhgate` | [automation-lab/dhgate-product-supplier-scraper](https://apify.com/automation-lab/dhgate-product-supplier-scraper) | English keywords | $0.005 per run + $0.0002 per result |
+| SHEIN product links | [topapi/shein-product-scraper](https://apify.com/topapi/shein-product-scraper) | One product by its number, only when a SHEIN link is pasted | $0.0006 per product read |
 | `apify-global-sources` (off) | [lentic_clockss/globalsources-scraper](https://apify.com/lentic_clockss/globalsources-scraper) | English keywords, with phone and email | $0.005 per run + $0.003 per result |
 
 A backup starts when the source before it fails, finds nothing or takes longer than 25 seconds. Keyword hits are kept only when their photo passes the visual check.
@@ -131,6 +133,18 @@ To check the settings, open the round account button at the top and press **Send
 4. A stronger model repeats that for the best 10 and has the last word.
 
 The app, not the model, turns the answers into "same product", "very similar" or "less similar" (the rule is `verdict()` in `visual.js`). Colour alone does not make a product different. Scores are stored, so a listing is never checked twice for the same photo.
+
+## Product page links
+
+A pasted link can be a picture or a product page. From a page the app reads the photo, title, price and brand that the shop publishes for link previews, and the title tells the AI which product in the photo is meant. SHEIN links go through the source in the table above, which takes 30 to 70 seconds. It does not sign in, and it stops when SHEIN asks for a human check.
+
+In testing, SHEIN, Amazon.com, IKEA and Shopify shops such as Soundcore worked. Etsy, Zalando, Amazon.fr and Walmart refused. The app does not work around a refusal: it asks for a screenshot or the photo's own address instead.
+
+## Order of results
+
+Same product first, then very similar ones. Inside each group: MOQ 1, then dropshipping, MOQ 2, MOQ up to 10, MOQ not known yet, larger quantities. Inside each of those the closest matches and then the lowest prices come first. Lowest price, lowest MOQ and best match can be chosen instead.
+
+**Strongest factory leads** lists up to three companies with evidence: they sell the same product and are listed as a manufacturer, they matched other products you searched, or they use the product's label in their own 1688 listings (for an unknown label, one extra keyword search of about $0.01). It is evidence, not proof: many 1688 resellers also call themselves a factory. Famous brands get no leads, because sellers of their designs on these marketplaces are not their factories.
 
 ## Cost per search
 
@@ -157,7 +171,7 @@ Apify's free plan includes $5 of credit a month, or roughly 75 searches. It also
 - **The visual check can be wrong.** It compares photos and titles, not the goods. It can miss a supplier whose photo is taken from another side, and two plain products such as phone cases can look the same and still differ in material or phone model. Ask for a sample before you order.
 - **A photo with one product works best.** The app finds the main product itself; use **Adjust crop** when the photo shows several.
 - **1688 asks foreign visitors to sign in.** In testing, all 1688 listing links opened a login or a slider puzzle, and the Google Translate version did the same. A free 1688 account gets past it. The app therefore shows photos, price steps, MOQ, supplier, location and years itself, with English titles.
-- **1688 gives the MOQ only on the listing page.** The app opens up to eight same-product listings by itself after a search; others when you open them or press **Load 1688 MOQs** ($0.002 each).
+- **1688 gives the MOQ only on the listing page.** The app opens up to eight of the closest listings by itself after a search; others when you open them or press **Load 1688 MOQs** ($0.002 each).
 - **Some listed prices are placeholders.** A price under 5% of the typical one is marked "Check price" and never counted as the lowest.
 - **AliExpress listings have no shop name.** Its source does not give one, so they appear as "AliExpress seller". Their price is for one piece.
 - **Some fields are estimates.** The match score comes from the visual check. Supplier type, dropshipping and private label are read from the listing's own words and stay empty when unclear.

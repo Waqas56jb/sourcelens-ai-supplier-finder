@@ -4,6 +4,7 @@ import './dashboard.css'
 import {PRODUCTS,gauge,ic,bg} from '../shared/data.js'
 import {api,start,login,logout} from './api.js'
 import {redraw,cropFrame} from './crop.js'
+import {byOrder} from '../shared/order.js'
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e.dataset.s||20));
@@ -15,9 +16,9 @@ document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e
    cmp      suppliers picked for the comparison
    opening  1688 listings whose details are being loaded, tried: those already asked for */
 const fresh=()=>({view:'home',res:null,latest:null,searches:[],saved:new Map(),msgs:[],email:'',test:null,sup:new Map(),usage:null,loading:true,err:null,retry:null,
- plat:'All',flags:new Set(),cat:'All',dropFirst:false,sort:'price',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),chat:null,text:'',lang:'en',busy:false,open:null});
+ plat:'All',flags:new Set(),cat:'All',dropFirst:false,sort:'first',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),chat:null,text:'',lang:'en',busy:false,open:null});
 let S=fresh();
-const FLAGS=[['dropshipping','Dropshipping or MOQ 1–2','truck'],['small_orders','Small orders','package'],['private_label','Private label','sparkles'],['direct_shipping','Direct shipping','map-pin'],['verified','Verified','badge-check'],['maker','Manufacturers only','factory']];
+const FLAGS=[['moq1','MOQ 1','user'],['dropshipping','Dropshipping or MOQ 1–2','truck'],['small_orders','Small orders','package'],['private_label','Private label','sparkles'],['direct_shipping','Direct shipping','map-pin'],['verified','Verified','badge-check'],['maker','Manufacturers only','factory']];
 const PLATS=['1688','Alibaba','AliExpress','Made-in-China','DHgate','Global Sources'];
 const TYPES={manufacturer:'Manufacturer',trading_company:'Wholesaler',dropshipper:'Dropshipper'};
 /* ---------------- helpers ---------------- */
@@ -63,9 +64,9 @@ const companyOf=s=>s.supplier_name?(s.marketplace+' '+s.supplier_name).toLowerCa
 const RANK={same:0,similar:1,different:2};
 const realPrice=s=>s.price_check?null:s.price_usd_min;
 const shown=s=>s.match==='same'||s.match==='similar';
-/* One card per supplier: its best group decides where it stands, and the cheapest listing of that group is shown. */
+/* One card per supplier: its best group decides where it stands. The listing shown is the one that comes first in the chosen order. */
 function cards(list){const m=new Map();list.forEach(s=>{const k=companyOf(s);m.set(k,[...(m.get(k)||[]),s])});
- return [...m.values()].map(all=>{const top=Math.min(...all.map(s=>RANK[s.match]??2)),of=all.filter(s=>(RANK[s.match]??2)===top).sort((a,b)=>up(realPrice(a),realPrice(b)));return {s:of[0],all}})}
+ return [...m.values()].map(all=>{const top=Math.min(...all.map(s=>RANK[s.match]??2)),of=all.filter(s=>(RANK[s.match]??2)===top).sort((a,b)=>S.sort==='price'?up(realPrice(a),realPrice(b)):byOrder(a,b));return {s:of[0],all}})}
 /* The suppliers worth comparing: the same product, or else the closest ones, or everything in a search without visual check. */
 function pool(r){const c=cards(r.compared?r.results.filter(shown):r.results).map(x=>x.s);return c.some(s=>s.match==='same')?c.filter(s=>s.match==='same'):c}
 const NAV=[['home','Home','scan-search'],['results','Results','layout-grid'],['saved','Saved','bookmark'],['messages','Messages','message-circle'],['history','History','history']];
@@ -95,7 +96,7 @@ function homeCards(){if(S.loading)return `<div class="full">${spin('Loading your
 V.home=()=>`<div class="dash fade">
  <div class="up"><h1>Find the <em>supplier</em> for any product</h1>
   <div class="drop" data-act="pick" id="drop" role="button" tabindex="0"><div class="th">${ic('image-up',30)}</div><div class="grow"><h3>Add a product photo</h3><div class="s">Drop it here or tap to browse</div></div><div class="ib o">${ic('arrow-up',20,2.4)}</div></div>
-  <form class="linkin" id="linkform" novalidate><span>${ic('link',18)}</span><input id="imglink" type="url" inputmode="url" autocomplete="off" placeholder="Paste an image link" aria-label="Image link"><button class="ib s o" aria-label="Search with this link">${ic('arrow-right',18,2.4)}</button></form>
+  <form class="linkin" id="linkform" novalidate><span>${ic('link',18)}</span><input id="imglink" type="url" inputmode="url" autocomplete="off" placeholder="Paste a product or image link" aria-label="Product or image link"><button class="ib s o" aria-label="Search with this link">${ic('arrow-right',18,2.4)}</button></form>
   <div class="r wrap mk"><span class="s">Searches</span>${PLATS.filter(x=>x!=='Global Sources').map(x=>pill(x)).join('')}</div></div>
  <div class="im scene" style="${bg('hero')}"><span></span><div class="bar gd"><div><h3>Try it with a sample</h3><span style="font-size:13px;opacity:.8">Runs a real search</span></div><button class="ib o" data-sample="bag" aria-label="Run a sample search">${ic('play',18)}</button></div></div>
  ${homeCards()}
@@ -110,14 +111,14 @@ const cmpPill=s=>`<button class="pill g cp ${S.cmp.has(s.key)?'sel':''}" data-cm
 const card=({s,all},i,r)=>{const has=k=>all.some(x=>x.key===k),low=s.key===r.cheapest_key,best=has(r.best_key),more=all.length-1;return `<div class="sc" data-sup="${esc(s.key)}" data-match="${s.match||''}" style="animation-delay:${Math.min(i,12)*.05}s">
  <div class="im ph0 ${low?'best':''}">${ic('image',34)}${img(s)}<div class="r sp tp"><div class="r wrap tg">${low?pill('Lowest price','o'):''}${scoreOf(s)!=null?pill(s.match_score+'% match','gd',best?'check':''):''}</div><button class="ib s ${S.saved.has(s.key)?'on':''}" data-save="${esc(s.key)}" aria-label="Save">${ic('bookmark',16)}</button></div><div class="r sp bt2">${pill(esc(s.marketplace),'k')}${s.verified?pill('Verified','gd','badge-check'):''}</div></div>
  <div class="bd"><h3>${titleOf(s)}</h3><div class="s el">${nameOf(s)}</div>${s.location?`<div class="s r loc">${ic('map-pin',14)}<span class="el">${placeOf(s)}</span></div>`:''}<div class="s only-m">${esc(s.marketplace)}${s.verified?' · Verified':''}</div>
- <div class="r tags">${checkPill(s)}${dropPill(s)}${typePill(s)}${pill(moqText(s),'g')}${s.other_colour?pill('Other colour shown','g'):''}${more?`<button class="pill p" data-sup="${esc(s.key)}" data-more="1">+${more} more ${more===1?'listing':'listings'}</button>`:''}${r.compared&&shown(s)?cmpPill(s):''}</div>
+ <div class="r tags">${checkPill(s)}${dropPill(s)}${typePill(s)}${pill(moqText(s),s.moq===1?'o':'g')}${s.other_colour?pill('Other colour shown','g'):''}${more?`<button class="pill p" data-sup="${esc(s.key)}" data-more="1">+${more} more ${more===1?'listing':'listings'}</button>`:''}${r.compared&&shown(s)?cmpPill(s):''}</div>
  <div class="price" style="margin-top:auto;padding-top:4px">${price(s)}</div>
  <div class="r acts"><button class="btn sm grow" data-sup="${esc(s.key)}">View supplier</button><button class="ib o" style="width:46px;height:46px" data-msg="${esc(s.key)}" aria-label="Message">${ic('message-circle',18)}</button></div></div></div>`};
 /* Someone who sells one or two pieces can supply single customer orders, also when the listing does not say dropshipping. */
 const single=s=>s.dropshipping===true||(s.moq!=null&&s.moq<=2);
-const pass=(s,f)=>f==='dropshipping'?single(s):f==='maker'?s.supplier_type==='manufacturer':s[f]===true;
-/* Missing prices and MOQs sort last, and so do token prices. */
-const SORT={price:(a,b)=>up(realPrice(a),realPrice(b)),moq:(a,b)=>up(a.moq,b.moq),match:()=>0};
+const pass=(s,f)=>f==='moq1'?s.moq===1:f==='dropshipping'?single(s):f==='maker'?s.supplier_type==='manufacturer':s[f]===true;
+/* Missing prices and MOQs sort last, and so do token prices. 'first' is the default: MOQ 1, then dropshipping, then small orders. */
+const SORT={first:byOrder,price:(a,b)=>up(realPrice(a),realPrice(b)),moq:(a,b)=>up(a.moq,b.moq),match:()=>0};
 const up=(a,b)=>a===b||(a==null&&b==null)?0:a==null?1:b==null?-1:a-b;
 const filtered=()=>S.res.results.filter(s=>(S.plat==='All'||s.marketplace===S.plat)&&(S.cat==='All'||s.category===S.cat)&&[...S.flags].every(f=>pass(s,f)));
 const inOrder=l=>l.sort(({s:a},{s:b})=>(S.dropFirst?single(b)-single(a):0)||SORT[S.sort](a,b)||(b.match_score??0)-(a.match_score??0));
@@ -137,16 +138,23 @@ function groups(r){const l=filtered(),none=`<div class="card" style="text-align:
  return `${same.length?head('Same product',count(same.length),load+cmpBtn())+grid(same):''}
  ${near.length?head('Very similar',near.length,same.length?'':load+cmpBtn())+grid(near):''}
  ${rest.length?`<button class="btn w more" data-act="less" aria-expanded="${S.less}">${S.less?'Hide':'Show'} ${rest.length} less similar ${rest.length===1?'result':'results'}${ic('chevron-down',18)}</button>${S.less?grid(rest):''}`:''}`}
+/* The shop page a photo came from, with the shop's price to compare with. */
+const sourceCard=x=>x&&link(x.url)?`<a class="li src" href="${link(x.url)}" target="_blank" rel="noopener noreferrer"><div class="th o">${ic('external-link',18)}</div><div class="grow"><small>${x.price!=null?'Shop price on':'From'} ${esc(x.site)}</small><b class="el">${x.price!=null?money(x.price,x.currency||''):esc(x.title||x.site)}</b></div></a>`:'';
+/* Companies with evidence that they may make the product. The server gives the reasons, and never says it is certain. */
+function leadCard(r){const l=(r.leads||[]).map(x=>({...x,s:S.sup.get(x.key)})).filter(x=>x.s),brand=esc(r.search.attributes?.brand||'');if(!l.length)return '';
+ return `<section class="card leads"><div><h2>Strongest factory leads</h2><p class="s">Evidence, not proof. Ask them if they make this product.</p></div>${l.map(x=>`<button class="li" data-sup="${esc(x.key)}">${thumb(x.s)}<div class="grow"><b class="el">${nameOf(x.s)}</b><span class="r wrap">${[x.same&&'Same product',x.label&&`Uses the name ${brand}`,x.maker&&'Listed as manufacturer',x.earlier&&`Matched ${x.earlier} other ${x.earlier===1?'product':'products'} of yours`,x.verified&&'Verified',x.s.moq!=null&&'MOQ '+moq(x.s)].filter(Boolean).map(t=>pill(t,'g')).join('')}</span></div><div class="price sm">${usd(x.s)}</div></button>`).join('')}</section>`}
 const linkCards=r=>`<div class="links">${r.links.map(l=>`<a class="li" href="${link(l.url)}" target="_blank" rel="noopener noreferrer"><div class="th o">${ic('external-link',20)}</div><div class="grow"><b>Search on ${esc(l.marketplace)}</b><small class="el">${esc(l.keywords)}</small></div><span class="e">${ic('chevron-right',18)}</span></a>`).join('')}</div>`;
 V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div class="th o">${ic('triangle-alert',22)}</div><div class="grow"><h3>${S.retry?'The search did not finish':'This search did not open'}</h3><p class="s">${esc(S.err)}</p></div><div class="r wrap">${S.retry?'<button class="btn o sm" data-act="retry">Try again</button>':''}<button class="btn sm" data-act="pick">Choose another photo</button></div></div></div>`;
  if(!S.res)return S.loading||S.busy?spin('Loading results'):empty('No results yet','bag_pe','home','Start a search');
  const r=S.res,q=r.search,a=q.attributes||{},n=r.results.length,close=r.compared?r.counts.shown_suppliers:cards(r.results).length,cats=[...new Set(r.results.map(s=>s.category))],notes=sourceNotes(r);
  /* The gauge shows how close the best listing is. Only when nothing was compared does it show how sure the AI is of the product. */
  const top=r.compared&&n?Math.max(...r.results.map(s=>s.match_score??0)):q.confidence,maker=r.compared&&r.results.some(s=>s.match==='similar'&&s.private_label);
+ const ones=cards(r.compared?r.results.filter(shown):r.results).filter(x=>x.s.moq===1).length;
  const about=[a.material,a.colour,...(a.features||[])].filter(Boolean);
  return `<div class="res fade"><div class="pc">
   <div class="im ph ph0" style="${photo(q.image_url)}"><div class="r sp">${pill('Your photo','gd','image')}<div class="r" style="gap:6px">${q.image_url?`<button class="ib s gd" data-act="recrop" aria-label="Adjust crop" title="Adjust crop">${ic('crop',16)}</button>`:''}<button class="ib s gd" data-act="pick" aria-label="New photo" title="New photo">${ic('refresh-cw',16)}</button></div></div><div class="bar gd"><div><span style="font-size:12px;opacity:.75">Detected</span><h3>${esc(q.product_name)}</h3></div>${pill(esc(q.category),'o')}</div></div>
-  <div class="card dk cf">${gauge(Math.round(top/10),10,104,`<span style="font-size:24px">${top}</span><span style="font-size:12px;color:#A39D94">%</span>`,10)}<div><div class="only-m pn">${esc(q.product_name)}</div><div class="lbl">${r.compared&&n?'Best match':'Product recognised'}</div><div style="font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1.1">${close} <span style="font-size:14px;color:#A39D94;font-weight:600">${close===1?'supplier':'suppliers'}</span></div>${r.compared?`<div class="s">${r.counts.same_suppliers} with the same product</div>`:''}${r.lowest_price!=null?`<div class="s">from ${money(r.lowest_price)}</div>`:''}</div></div>
+  <div class="card dk cf">${gauge(Math.round(top/10),10,104,`<span style="font-size:24px">${top}</span><span style="font-size:12px;color:#A39D94">%</span>`,10)}<div><div class="only-m pn">${esc(q.product_name)}</div><div class="lbl">${r.compared&&n?'Best match':'Product recognised'}</div><div style="font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1.1">${close} <span style="font-size:14px;color:#A39D94;font-weight:600">${close===1?'supplier':'suppliers'}</span></div>${r.compared?`<div class="s">${r.counts.same_suppliers} with the same product</div>`:''}${ones?`<div class="s">${ones} with MOQ 1</div>`:''}${r.lowest_price!=null?`<div class="s">from ${money(r.lowest_price)}</div>`:''}</div></div>
+  ${sourceCard(a.source)}
   ${about.length?`<div class="card at"><div class="lbl">Detected</div><div class="r wrap" style="gap:6px">${about.map(x=>`<span class="pill" style="background:var(--bg)">${esc(x)}</span>`).join('')}</div></div>`:''}
  </div><div style="display:flex;flex-direction:column;gap:14px;min-width:0">
   ${a.is_branded?`<div class="card pe note"><div class="th o">${ic('badge-check',22)}</div><p class="grow">${r.compared&&n&&!r.counts.same
@@ -155,10 +163,11 @@ V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div cl
   ${r.notice?note('scan-search',`<b>${esc(r.notice.message)}</b>`,r.notice.code==='empty'||!q.image_url?'':again):!r.compared&&n?note('scan-search','<b>These results were not compared with your photo.</b> They come from an earlier version of the search. Search again to see who sells the same product.',q.image_url?again:''):''}
   ${!r.notice&&notes.length?note('triangle-alert',notes.map(esc).join(' '),q.image_url?again:''):''}
   ${r.compared&&n&&!r.counts.same?note('scan-search',r.counts.similar?'<b>No identical product found. These are the closest alternatives.</b> A tighter crop can help when the photo shows more than the product.':'<b>No identical product found.</b> Nothing very similar came back either. Try a tighter crop or a clearer photo.',q.image_url?`<button class="btn sm" data-act="recrop">${ic('crop',16)}Adjust crop</button>`:''):''}
+  ${leadCard(r)}
   ${n?`<div class="filters">${['All',...PLATS.filter(p=>r.results.some(s=>s.marketplace===p))].map(x=>`<button class="pill ${S.plat===x?'sel':''}" data-plat="${x}" aria-pressed="${S.plat===x}">${x}</button>`).join('')}
    ${FLAGS.map(([f,t,i])=>`<button class="pill ${S.flags.has(f)?'sel':''}" data-flag="${f}" aria-pressed="${S.flags.has(f)}">${ic(i,14)}${t}</button>`).join('')}
    <button class="pill ${S.dropFirst?'o':'p'}" data-act="dropfirst" aria-pressed="${S.dropFirst}">${ic('arrow-up',14,2.4)}Dropshipping first</button>
-   <select class="sel" id="sort" aria-label="Sort"><option value="price">Lowest price</option><option value="moq">Lowest MOQ</option><option value="match">Best match</option></select></div>
+   <select class="sel" id="sort" aria-label="Sort"><option value="first">MOQ 1 first</option><option value="price">Lowest price</option><option value="moq">Lowest MOQ</option><option value="match">Best match</option></select></div>
   ${cats.length>1?`<div class="filters" aria-label="Category">${['All',...cats].map(c=>`<button class="pill ${S.cat===c?'sel':''}" data-cat="${esc(c)}" aria-pressed="${S.cat===c}">${c==='All'?'All categories':esc(c)}</button>`).join('')}</div>`:''}
   ${groups(r)}
   <h3 style="padding:10px 4px 0">Keep looking on the marketplaces</h3>`:''}
@@ -269,16 +278,16 @@ async function testMail(){if(S.sending)return;const mine=S;S.sending=true;openAc
  if(S!==mine)return;S.usage=await api.usage().catch(()=>S.usage);S.sending=false;if($('#sheet.on')?.dataset.key==='account')openAccount()}
 function closeSup(){$('#sheet').dataset.key='';document.documentElement.classList.remove('lock');$('#sheet').classList.remove('on');$('#veil').classList.remove('on');closePhoto()}
 /* ---------------- search flow ---------------- */
-function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort=r.compared&&!r.counts.same?'match':'price';go('results')}
+function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
 /* The four steps follow the server: each one completes when that stage has really finished. */
 const STAGES=['read','detect','search','compare'],STEPS=['Reading the photo','Detecting the product','Searching marketplaces','Comparing with your photo'];
 /* input is a photo (Blob) or { link } to a picture. cropped: the person already cut it down to the product. */
 async function search(input,cropped=false){if(S.busy)return;const mine=S;S.busy=true;S.retry=[input,cropped];closeSup();
  const local=input.link?null:URL.createObjectURL(input);$('#scanimg').style.cssText=(local?`background-image:url('${local}')`:photo(input.link))+';background-position:center;background-size:cover';
- $('#scansteps').innerHTML=STEPS.map(t=>`<div class="stp"><i>${ic('check',14,3)}</i><span class="el">${t}</span></div>`).join('');
+ $('#scansteps').innerHTML=STEPS.map((t,i)=>input.link&&!i?'Opening the link':t).map(t=>`<div class="stp"><i>${ic('check',14,3)}</i><span class="el">${t}</span></div>`).join('');
  const el=$$('#scansteps .stp');$('#scan').classList.add('on');el[0].classList.add('on');
- try{const r=await api.search(input,cropped,(stage,info)=>{const i=STAGES.indexOf(stage);el[i].classList.remove('on');el[i].classList.add('ok');el[i+1]?.classList.add('on');if(info.product_name)el[i].lastChild.textContent='Detected: '+info.product_name});
-  await new Promise(d=>setTimeout(d,350));if(S!==mine)return;S.busy=false;S.usage=r.usage;S.latest=r;openResult(r);if(r.cached)toast('Saved result, no new cost','history');else loadDetails(pool(r).filter(s=>s.match==='same').map(s=>s.key));
+ try{const r=await api.search(input,cropped,(stage,info)=>{const i=STAGES.indexOf(stage);el[i].classList.remove('on');el[i].classList.add('ok');el[i+1]?.classList.add('on');if(info.image)$('#scanimg').style.cssText+=';'+photo(info.image);if(info.product_name)el[i].lastChild.textContent='Detected: '+info.product_name});
+  await new Promise(d=>setTimeout(d,350));if(S!==mine)return;S.busy=false;S.usage=r.usage;S.latest=r;openResult(r);if(r.cached)toast('Saved result, no new cost','history');else loadDetails(pool(r).filter(shown).sort(byOrder).map(s=>s.key));
   api.searches().then(x=>{if(S!==mine)return;S.searches=x;learn();if(S.view==='home'||S.view==='history')render()}).catch(()=>{})}
  catch(e){if(S!==mine)return;S.busy=false;S.err=e.message;S.view='results';render();api.usage().then(u=>{S.usage=u;chrome()}).catch(()=>{})}
  finally{$('#scan').classList.remove('on');if(local)URL.revokeObjectURL(local)}}
@@ -298,7 +307,7 @@ function closePhoto(){if(photoBox)URL.revokeObjectURL(photoBox.url);photoBox=nul
 async function findPhoto(){const {blob,area}=photoBox;const b=area?await redraw(blob,area()):blob;closePhoto();if(!b)return toast('This photo could not be cropped','image');search(b,!!area)}
 /* The stored photo of the open search, to crop it again or to repeat the search. */
 async function storedPhoto(){const r=await fetch(S.res.search.image_url,{cache:'reload'}).catch(()=>null);if(r?.ok)return r.blob();toast('The photo could not be loaded. Please add it again','triangle-alert');return null}
-function searchLink(v){const u=v.trim();if(!u)return toast('Paste an image link first','link');if(!/^https?:\/\/\S+\.\S+/i.test(u))return toast('That is not a web link to a picture','link');search({link:u})}
+function searchLink(v){const u=v.trim();if(!u)return toast('Paste a link first','link');if(!/^https?:\/\/\S+\.\S+/i.test(u))return toast('That is not a web link','link');search({link:u})}
 async function runSample(id){const r=await fetch(`products/${id}_cr.webp`).catch(()=>null);if(!r?.ok)return toast('The sample photo could not be loaded','triangle-alert');search(await r.blob())}
 async function openHistory(id){if(S.busy)return;if(S.res?.search.id===id)return openResult(S.res);const mine=S;S.res=null;S.err=null;S.busy=true;S.view='results';render();window.scrollTo({top:0});
  try{const r=await api.openSearch(id);if(S!==mine)return;S.busy=false;if(S.view==='results')openResult(r);else S.res=keep(r)}

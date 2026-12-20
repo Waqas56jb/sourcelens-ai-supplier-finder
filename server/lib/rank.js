@@ -1,4 +1,6 @@
-/** Accessory filter, duplicate removal, groups and default order. */
+import { byOrder } from '../../src/shared/order.js'
+
+/** Accessory filter, duplicate removal, groups, default order and factory leads. */
 
 // "包邮" (free postage) and "包装" (packaging) contain 包 (bag) but say nothing about the product.
 const tidy = (s) => s.toLowerCase().replace(/包邮|包装|包运费/g, ' ')
@@ -17,6 +19,9 @@ const AROUND = ['防尘罩', '收纳袋', '收纳盒', '收纳架', '展示柜',
 // Children's clothes look like adult ones in a photo search, so they only count when the photo shows them.
 const CHILD = ['女童', '男童', '童装', '儿童', '婴儿', '宝宝', 'kid', 'child', 'children', 'baby', 'toddler']
 
+/** Is this label part of the listing title? */
+const usesLabel = (supplier, label) => Boolean(label) && squash(label).length > 2 && squash(supplier.product_title).includes(squash(label))
+
 /**
  * Can this listing be the product at all? Titles only rule things out here: accessories, children's
  * versions and, for keyword hits, other kinds of product. What is the same item is decided by the photo.
@@ -25,6 +30,8 @@ export function isCandidate(supplier, search) {
   const a = search.attributes
   const title = tidy(supplier.product_title)
   const nouns = [...(a.nouns_en || []), ...(a.nouns_zh || [])]
+  // A search for the label on the product also finds sellers who only have the word somewhere else.
+  if (supplier._via === 'label') return usesLabel(supplier, a.brand)
   const byWords = supplier._via !== 'image'
   if (byWords && nouns.length && !any(title, nouns)) return false
   // An accessory word that is also part of a product word ("phone case") is not an accessory here.
@@ -53,21 +60,18 @@ export function candidates(list, search) {
   return { kept, unrelated: merged.length - kept.length }
 }
 
-const GROUP = { same: 0, similar: 1, different: 2 }
-const price = (s) => s.price_usd_min ?? Infinity
-
-/** Final list: same product first, then very similar, then the rest; lowest price first inside each group. */
+/** Final list: same product first, then very similar, then the rest; MOQ 1 first inside each group (see order.js). */
 export function arrange(list) {
-  // A keyword hit has to pass the visual check. A photo hit that fails it is kept, but hidden by the app.
-  const suppliers = list.filter((s) => s._via === 'image' || s.match === 'same' || s.match === 'similar')
+  // A keyword hit has to pass the visual check. Photo hits and listings with the product's label that fail it
+  // are kept, but the app hides them.
+  const suppliers = list.filter((s) => s._via === 'image' || s._via === 'label' || s.match === 'same' || s.match === 'similar')
     .map(({ _via, ...s }) => s)
-  suppliers.sort((a, b) => (GROUP[a.match] ?? 3) - (GROUP[b.match] ?? 3) || (price(a) === price(b) ? (b.match_score ?? 0) - (a.match_score ?? 0) : price(a) - price(b)))
   // Some sellers list a token price such as ¥0.10 and quote the real one in chat. Those stay in the
   // list but are marked, and never count as the lowest price.
   const prices = suppliers.map((s) => s.price_usd_min).filter((p) => p !== null).sort((a, b) => a - b)
   const median = prices[Math.floor(prices.length / 2)]
   for (const s of suppliers) s.price_check = prices.length >= 8 && s.price_usd_min !== null && s.price_usd_min < median * 0.05
-  return suppliers
+  return suppliers.sort(byOrder)
 }
 
 /** The same company on the same marketplace. A listing without a company name stands for itself. */
@@ -86,4 +90,24 @@ export function highlights(suppliers) {
     cheapest_key: cheapest?.key || null, best_key: best?.match_score != null ? best.key : null, lowest_price: cheapest?.price_usd_min ?? null,
     counts: { same: same.length, similar: similar.length, different: of('different').length, same_suppliers: companies(same), shown_suppliers: companies([...same, ...similar]) },
   }
+}
+
+/**
+ * The companies that are most likely to make the product, with the reasons, at most three. A lead needs evidence:
+ * it uses the product's own label in its listings, or it sells the same product and is either listed as a
+ * manufacturer or already had the same match for other products of this owner. It is never proof.
+ * For a famous brand there are no leads: whoever offers its design on these marketplaces is not its factory.
+ * earlier: company -> number of other products. Returns [{ key, label, same, maker, verified, earlier }].
+ */
+export function leads(suppliers, { brand, brand_known }, earlier = new Map()) {
+  if (brand && brand_known !== false) return []
+  const groups = new Map()
+  for (const s of suppliers) if (s.supplier_name) groups.set(companyOf(s), [...(groups.get(companyOf(s)) || []), s])
+  return [...groups].map(([company, list]) => {
+    const has = (test) => list.some(test)
+    const label = list.find((s) => usesLabel(s, brand)), same = list.find((s) => s.match === 'same')
+    const lead = { key: (same || label || list[0]).key, label: Boolean(label), same: Boolean(same), maker: has((s) => s.supplier_type === 'manufacturer'), verified: has((s) => s.verified === true), earlier: earlier.get(company) || 0 }
+    return { lead, score: (lead.same ? 4 : 0) + (lead.label ? 5 : 0) + Math.min(lead.earlier, 3) + (lead.maker ? 2 : 0) + (lead.verified ? 1 : 0), best: same?.match_score ?? 0 }
+  }).filter(({ lead }) => lead.label || (lead.same && (lead.maker || lead.earlier)))
+    .sort((a, b) => b.score - a.score || b.best - a.best).slice(0, 3).map((x) => x.lead)
 }

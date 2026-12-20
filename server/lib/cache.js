@@ -2,8 +2,8 @@ import { must } from './db.js'
 import { activeProviders } from '../providers/index.js'
 
 const DAYS = 7
-/** Goes up when searches start to store something older ones do not have. */
-export const VERSION = 2
+/** Goes up when searches start to store something older ones do not have. Since 2 the photos are compared, since 3 there are factory leads. */
+export const VERSION = 3
 
 /** A search that missed one of today's marketplaces, or could not search it, is worth running again. */
 const complete = (sources = []) => activeProviders().every((p) => sources.some((x) => x.ok && x.marketplace === p.marketplace))
@@ -13,11 +13,13 @@ const complete = (sources = []) => activeProviders().every((p) => sources.some((
  * full: a search with real marketplace results that were compared with the photo, returned as it is.
  * product: the product description of any earlier search, so the photo is not sent to the AI twice.
  */
-export async function findEarlier(db, hash) {
+export async function findEarlier(db, hash, source = null) {
   const since = new Date(Date.now() - DAYS * 864e5).toISOString()
   const rows = must(await db.from('sourcelens_searches').select('*').eq('image_hash', hash).gte('created_at', since).order('created_at', { ascending: false }).limit(10))
+    // A shop page says which product in the photo is meant, so a photo from one only reuses a search of that page.
+    .filter((r) => !source || r.attributes?.source?.title === source.title)
   const full = rows.find((r) => r.status?.source === 'live' && r.status.version === VERSION && !r.status.notice && complete(r.status.sources)) || null
-  const known = rows.find((r) => r.product_name && r.attributes?.box)
+  const known = rows.find((r) => r.product_name && r.attributes?.box && 'brand_known' in r.attributes)
   const product = known && {
     product_name: known.product_name, category: known.category, confidence: known.confidence,
     keywords_en: known.keywords_en, keywords_zh: known.keywords_zh, attributes: known.attributes,

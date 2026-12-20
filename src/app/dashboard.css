@@ -251,3 +251,9 @@ main{max-width:1560px;width:100%}
  .cmps{padding:14px}.cmpt table{min-width:calc(112px + var(--n)*132px)}.cmpt tr>:first-child{width:112px;left:-14px;padding-left:14px;padding-right:8px;font-size:13px}.cmpt th,.cmpt td{padding-right:12px;font-size:14.5px}.cmpt .ib.s{width:36px;height:36px}.pick{padding:18px}.pick .chips{margin-inline:-18px;padding-inline:18px}
  .linkin{margin-top:-6px}
 }
+
+/* factory leads, and the shop page a photo came from */
+.leads{display:flex;flex-direction:column;gap:6px;padding:22px 24px 12px}.leads h2{font-size:24px}.leads .s{margin-top:4px}
+.leads .li{padding:12px 0;border-radius:0;background:none}.leads .li+.li{border-top:1px solid var(--ln)}.leads .r{gap:6px;margin-top:6px}.leads .pill{height:26px;padding:0 10px;font-size:11.5px}
+.src{color:inherit;text-decoration:none}
+@media(max-width:620px){.src{grid-column:1/-1}.leads{padding:18px 18px 8px}.leads .li{align-items:flex-start}}

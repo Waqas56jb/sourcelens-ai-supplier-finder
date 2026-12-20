@@ -7,7 +7,7 @@ import { identify } from './vision.js'
 import { compare } from './visual.js'
 import { findEarlier, VERSION } from './cache.js'
 import { normalise } from './normalise.js'
-import { arrange, candidates, highlights } from './rank.js'
+import { arrange, candidates, companyOf, highlights, leads } from './rank.js'
 import { searchLinks } from './links.js'
 import { activeProviders } from '../providers/index.js'
 
@@ -32,7 +32,7 @@ async function payload(db, search, suppliers, extra = {}) {
   return {
     search: rest, results: suppliers, ...highlights(suppliers), links: searchLinks(search),
     source: status.source, notice: status.notice ? { code: status.notice, message: NOTICES[status.notice] } : null,
-    sources: status.sources || [], unrelated: status.unrelated || 0, compared: status.version === VERSION && !['ai_credit', 'unchecked'].includes(status.notice), ...extra,
+    sources: status.sources || [], leads: status.leads || [], unrelated: status.unrelated || 0, compared: status.version >= 2 && !['ai_credit', 'unchecked'].includes(status.notice), ...extra,
   }
 }
 
@@ -103,14 +103,43 @@ async function searchMarketplaces(db, providers, imageUrl, product, spent) {
 }
 
 /**
+ * Who uses the label on this product in their own 1688 listings? That is a good lead to its maker. Only for small
+ * shop labels: a search for a famous brand would mostly return copies. A failure here changes nothing else.
+ */
+async function searchLabel(db, providers, product, spent) {
+  const { brand, brand_known } = product.attributes
+  const provider = providers.find((p) => p.lang === 'zh' && p.searchByKeyword)
+  if (!brand || brand_known !== false || !provider) return []
+  const { found } = await call(db, { ...provider, searchByKeyword: () => provider.searchByKeyword(`${brand} ${product.attributes.nouns_zh[0] || ''}`.trim()) }, 'keywords', null, product, spent)
+  return found.map((x) => ({ ...x, _via: 'label' }))
+}
+
+/** How many other products of this owner each of these suppliers was already the same match for. */
+async function earlierMatches(db, hash, name, suppliers) {
+  const names = [...new Set(suppliers.filter((s) => s.match === 'same' && s.supplier_name).map((s) => s.supplier_name))].slice(0, 40)
+  if (!names.length) return new Map()
+  const { data, error } = await db.from('sourcelens_results').select('supplier, sourcelens_searches!inner(product_name, image_hash)')
+    .eq('supplier->>match', 'same').in('supplier->>supplier_name', names).neq('sourcelens_searches.image_hash', hash).limit(500)
+  if (error) { console.error('earlier matches:', error.message); return new Map() }
+  const products = new Map()
+  for (const { supplier, sourcelens_searches: search } of data) {
+    if (search.product_name === name) continue
+    const company = companyOf(supplier)
+    products.set(company, (products.get(company) || new Set()).add(search.product_name))
+  }
+  return new Map([...products].map(([company, set]) => [company, set.size]))
+}
+
+/**
  * The whole search. emit(stage) is called when a stage has really finished:
  * 'read' (photo checked and stored), 'detect', 'search', 'compare'.
  */
 export async function runSearch(request, { db, user, main }, emit) {
   const s = settings(), started = Date.now(), spent = { ai: 0, data: 0 }
-  const image = await readImage(request)
-  const earlier = await findEarlier(db, image.hash)
+  const image = await readImage(request, spent)
+  const earlier = await findEarlier(db, image.hash, image.source)
   if (earlier.full) {
+    await addCost(db, spent)
     for (const stage of STAGES) emit(stage)
     return { ...(await openSearch(db, earlier.full.id)), cached: true, usage: await usageToday(db, main) }
   }
@@ -124,20 +153,21 @@ export async function runSearch(request, { db, user, main }, emit) {
     throw new AppError(502, 'storage_error', 'The photo could not be stored. Check that supabase/schema.sql was run and your account was added as the owner.')
   }
   await keep(path, image.buffer)
-  emit('read')
+  emit('read', { image: image.source?.image })
 
   try {
     let product = earlier.product
     if (!product) {
       if (!(await useBudget(db, 'vision_calls', 1, s.maxVision))) throw new AppError(429, 'vision_limit', 'The daily limit for reading new photos set for this app is reached. Searches in your history still open.')
       try {
-        product = await identify(image, spent)
+        product = await identify(image, spent, image.source)
       } catch (err) {
         // A call the AI service never carried out is not counted.
         if (['ai_not_configured', 'ai_unknown', 'ai_rejected', 'ai_busy', 'ai_no_credit', 'ai_unreachable', 'ai_error'].includes(err.code)) await useBudget(db, 'vision_calls', -1)
         throw err
       }
     }
+    product.attributes.source = image.source
     emit('detect', { product_name: product.product_name, category: product.category })
 
     // Marketplaces get only the product, unless the person already cropped the photo.
@@ -150,7 +180,11 @@ export async function runSearch(request, { db, user, main }, emit) {
     else {
       if (cut) await keep(photoPath, cut.buffer)
       const { data: link } = await store.createSignedUrl(photoPath, 3600)
-      if (link?.signedUrl) ({ found, reports } = await searchMarketplaces(db, providers, link.signedUrl, product, spent))
+      if (link?.signedUrl) {
+        const label = searchLabel(db, providers, product, spent)
+        ;({ found, reports } = await searchMarketplaces(db, providers, link.signedUrl, product, spent))
+        found.push(...await label)
+      }
       if (!reports.some((r) => r.ok)) {
         notice = reports.some((r) => r.code === 'no_credit') ? 'data_credit' : 'failed'
         await useBudget(db, 'searches', -1)
@@ -170,6 +204,7 @@ export async function runSearch(request, { db, user, main }, emit) {
     const status = {
       version: VERSION, source: suppliers.length ? 'live' : 'fallback', notice, sources: reports, unrelated,
       collected: found.length, compared: check.checked, counts: marks.counts, cropped: Boolean(cut || image.cropped),
+      leads: check.checked ? leads(suppliers, product.attributes, await earlierMatches(db, image.hash, product.product_name, suppliers)) : [],
       cost: spent, seconds: Math.round((Date.now() - started) / 100) / 10,
     }
     const search = must(await db.from('sourcelens_searches').insert({
