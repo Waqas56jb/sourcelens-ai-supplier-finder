@@ -56,7 +56,7 @@ function delivCard(s,busy){const l=deliv(s),r=rules();if(!l)return '';
  const china=s.marketplace!=='1688'?'Seller ships from China directly':l.china_known?money(l.china)+' <small>from the listing</small>':busy?'<span class="ns">Loading</span>':'<span class="ns">Not listed yet</span>';
  return `<div class="card dv"><div class="r sp"><span class="lbl">Delivered to ${esc(where())}, 1 piece</span>${pill('Estimate','g')}</div>
  <div class="tier"><span>Listed price</span>${money(l.product)}</div><div class="tier"><span>Shipping inside China</span>${china}</div><div class="tier"><span>Air parcel to ${esc(where())} <small>${l.kg} kg × ${money(r.rate_usd_kg)}/kg</small></span>${money(l.freight)}</div><div class="tier"><span>Import VAT ${Math.round(r.vat*100)}%</span>${money(l.vat)}</div>
- <div class="tier tot"><span>Estimated total</span><b>${money(l.total)}${toEur(l.total)}</b></div>
+ <div class="tier tot"><span>Estimated total${l.china_known?'':' <small>without China shipping</small>'}</span><b>${money(l.total)}${toEur(l.total)}</b></div>
  <p class="s">The weight is estimated from the product. The air rate is an average 2026 China to ${esc(where())} parcel price; your shipping agent's quote can differ, and some products pay customs duty too.</p></div>`}
 /* Only a score from the visual check counts as a match score. */
 const scoreOf=s=>s.match?s.match_score:null;
