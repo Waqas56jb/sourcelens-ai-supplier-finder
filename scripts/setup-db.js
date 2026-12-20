@@ -60,7 +60,7 @@ async function applySchema() {
     if (removed.length) console.log(`Replaced (${removed.length}):\n${removed.map((x) => '  - ' + x.replace(/ acl=.*| [0-9a-f]{32}/g, '')).join('\n')}`)
     if (checkOnly) return console.log('Check only: rolled back, nothing was saved.')
     writeFileSync('supabase/.temp/objects.local', JSON.stringify({ before, after }, null, 1))
-    await addOwner(db)
+    await addOwners(db)
   } catch (err) {
     await db.query('rollback').catch(() => {})
     throw err
@@ -69,27 +69,38 @@ async function applySchema() {
   }
 }
 
-/** Creates the owner's login if it does not exist. An existing login keeps its password. */
-async function addOwner(db) {
-  if (!env.OWNER_EMAIL) return console.log('Owner not added. Missing in .env.local: OWNER_EMAIL')
-  const email = env.OWNER_EMAIL.toLowerCase()
-  const find = async () => (await db.query('select id from auth.users where lower(email) = $1', [email])).rows[0]?.id
-  let id = await find()
-  if (id) console.log('The owner already has a login in this project. Its password was not changed.')
-  else if (!env.OWNER_PASSWORD) return console.log('Owner not added. Missing in .env.local: OWNER_PASSWORD')
-  else {
-    const key = need('SUPABASE_SERVICE_ROLE_KEY')
-    const res = await fetch(`${need('SUPABASE_URL')}/auth/v1/admin/users`, {
-      method: 'POST', headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password: env.OWNER_PASSWORD, email_confirm: true }),
-    })
-    if (!res.ok) throw new Error(`The owner login could not be created (${res.status}): ${(await res.json().catch(() => ({}))).msg || 'unknown error'}`)
-    id = await find()
-    console.log('Owner login created, email confirmed.')
+/** [email, name of the setting with its password] for every account that may use the app. */
+function people() {
+  const list = `${env.OWNER_EMAIL || ''},${env.OWNER_EMAILS || ''}`.toLowerCase().split(/[,;\s]+/).filter(Boolean)
+  const out = new Map(list.map((email) => [email, 'OWNER_PASSWORD']))
+  if (env.CLIENT_EMAIL) out.set(env.CLIENT_EMAIL.trim().toLowerCase(), 'CLIENT_PASSWORD')
+  return [...out]
+}
+
+/** Creates each login that does not exist yet and adds it to sourcelens_owner. An existing login keeps its password. */
+async function addOwners(db) {
+  const list = people()
+  if (!list.length) console.log('No logins added. Missing in .env.local: OWNER_EMAIL')
+  if (!env.CLIENT_EMAIL) console.log('No client login. Missing in .env.local: CLIENT_EMAIL, CLIENT_PASSWORD')
+  for (const [n, [email, secret]] of list.entries()) {
+    const who = `Login ${n + 1}`
+    const find = async () => (await db.query('select id from auth.users where lower(email) = $1', [email])).rows[0]?.id
+    let id = await find()
+    if (id) console.log(`${who} already exists in this project. Its password was not changed.`)
+    else if (!env[secret]) { console.log(`${who} was not created. Missing in .env.local: ${secret}`); continue }
+    else {
+      const key = need('SUPABASE_SERVICE_ROLE_KEY')
+      const res = await fetch(`${need('SUPABASE_URL')}/auth/v1/admin/users`, {
+        method: 'POST', headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password: env[secret], email_confirm: true }),
+      })
+      if (!res.ok) throw new Error(`${who} could not be created (${res.status}): ${(await res.json().catch(() => ({}))).msg || 'unknown error'}`)
+      id = await find()
+      console.log(`${who} created, email confirmed.`)
+    }
+    await db.query('insert into public.sourcelens_owner (user_id) values ($1) on conflict do nothing', [id])
   }
-  await db.query('insert into public.sourcelens_owner (user_id) values ($1) on conflict do nothing', [id])
-  const owners = (await db.query('select count(*)::int n from public.sourcelens_owner')).rows[0].n
-  console.log(`Owner added to sourcelens_owner (${owners} in total).`)
+  console.log(`Accounts that may use the app: ${(await db.query('select count(*)::int n from public.sourcelens_owner')).rows[0].n}`)
 }
 
 applySchema().catch((err) => { console.error(err.message); process.exit(1) })

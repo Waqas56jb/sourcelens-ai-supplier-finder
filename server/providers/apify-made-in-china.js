@@ -13,5 +13,6 @@ const toRaw = (r) => ({
 export default {
   name: 'apify-made-in-china', marketplace: 'Made-in-China', lang: 'en',
   ready: () => Boolean(settings().apifyToken),
+  cost: { keywords: (n) => (n ? 0.001 + n * 0.000916 : 0) },
   searchByKeyword: async (keywords) => (await runActor(ACTOR, { searchTerms: [keywords], maxItems: settings().maxKeywordResults, maxPagesPerInput: 1 })).map(toRaw),
 }

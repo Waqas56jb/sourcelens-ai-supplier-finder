@@ -17,6 +17,7 @@ const toRaw = (r) => ({
 export default {
   name: 'apify-global-sources', marketplace: 'Global Sources', lang: 'en',
   ready: () => Boolean(settings().apifyToken),
+  cost: { keywords: (n) => 0.005 + n * 0.003 },
   // Opening contact details is slow, so few rows are requested and the run gets more time.
   searchByKeyword: async (keywords) => (await runActor(ACTOR, { mode: 'product_search', query: keywords, maxResults: Math.min(5, settings().maxKeywordResults), maxPages: 1 }, { timeout: 90 })).map(toRaw),
 }

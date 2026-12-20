@@ -66,10 +66,17 @@ export const api = {
   log: async (supplier, language, body) => (await request('/api/messages', { method: 'POST', body: { supplier, language, body } })).message,
   draft: async (body) => (await request('/api/message/draft', { method: 'POST', body })).text,
 
-  /** Runs a search. onStage(name, info) fires when the server has finished that stage. */
-  async search(photo, onStage) {
+  /** Opens up to 8 listings of a search for their MOQ, price steps and more photos. */
+  details: (search_id, keys) => request('/api/suppliers/details', { method: 'POST', body: { search_id, keys }, timeout: 130000 }),
+
+  /**
+   * Runs a search for a photo, or for { link } to a picture. cropped says the person already cut the photo to the product.
+   * onStage(name, info) fires when the server has finished that stage.
+   */
+  async search(photo, cropped, onStage) {
     const body = new FormData()
-    body.append('image', photo, 'photo')
+    photo.link ? body.append('image_url', photo.link) : body.append('image', photo, 'photo')
+    if (cropped) body.append('cropped', '1')
     const res = await request('/api/search', { method: 'POST', body, headers: { accept: 'application/x-ndjson' }, timeout: 240000 })
     const reader = res.body.getReader(), decoder = new TextDecoder()
     let rest = ''

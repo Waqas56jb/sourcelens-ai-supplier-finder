@@ -1,4 +1,4 @@
-/** Relevance, duplicate removal, match score and default order. */
+/** Accessory filter, duplicate removal, groups and default order. */
 
 // "包邮" (free postage) and "包装" (packaging) contain 包 (bag) but say nothing about the product.
 const tidy = (s) => s.toLowerCase().replace(/包邮|包装|包运费/g, ' ')
@@ -17,67 +17,73 @@ const AROUND = ['防尘罩', '收纳袋', '收纳盒', '收纳架', '展示柜',
 // Children's clothes look like adult ones in a photo search, so they only count when the photo shows them.
 const CHILD = ['女童', '男童', '童装', '儿童', '婴儿', '宝宝', 'kid', 'child', 'children', 'baby', 'toddler']
 
-/** Is this listing the product itself, not an accessory or an unrelated look-alike? */
-export function isRelevant(supplier, search) {
+/**
+ * Can this listing be the product at all? Titles only rule things out here: accessories, children's
+ * versions and, for keyword hits, other kinds of product. What is the same item is decided by the photo.
+ */
+export function isCandidate(supplier, search) {
   const a = search.attributes
   const title = tidy(supplier.product_title)
   const nouns = [...(a.nouns_en || []), ...(a.nouns_zh || [])]
-  if (nouns.length && !any(title, nouns)) return false
+  const byWords = supplier._via !== 'image'
+  if (byWords && nouns.length && !any(title, nouns)) return false
   // An accessory word that is also part of a product word ("phone case") is not an accessory here.
-  const accessories = [...AROUND, ...(a.accessory_en || []), ...(a.accessory_zh || [])].filter((w) => !nouns.some((n) => n.toLowerCase().includes(w.toLowerCase())))
+  const accessories = [...AROUND, ...(byWords ? [...(a.accessory_en || []), ...(a.accessory_zh || [])] : [])].filter((w) => !nouns.some((n) => n.toLowerCase().includes(w.toLowerCase())))
   if (any(title, accessories)) return false
   if (!['Fashion', 'Shoes'].includes(search.category)) return true
   const described = [search.product_name, search.keywords_en, search.keywords_zh, ...nouns, ...(a.features || []), ...(a.terms_zh || [])].join(' ').toLowerCase()
   return any(described, CHILD) || !any(title, CHILD)
 }
 
-/** Share of the product's described features that the title mentions, 0 to 1. */
-function textOverlap(supplier, search) {
-  const a = search.attributes, title = tidy(supplier.product_title)
-  const chinese = /[\u4e00-\u9fff]/.test(title)
-  const terms = chinese ? a.terms_zh || [] : [a.material, a.colour, ...(a.features || [])].filter(Boolean).flatMap((t) => t.split(/[\s,/-]+/)).filter((w) => w.length > 2)
-  const unique = [...new Set(terms.map((t) => t.toLowerCase()))]
-  if (!unique.length) return 0.5
-  return Math.min(1, unique.filter((t) => has(title, t)).length / Math.min(4, unique.length))
-}
-
-export function rank(list, search) {
-  // Photo matches come first, so a listing found both ways keeps its similarity.
-  const seen = new Set(), merged = []
-  for (const s of [...list].sort((a, b) => (b._via === 'image') - (a._via === 'image'))) {
-    const same = squash(`${s.marketplace} ${s.supplier_name || ''} ${s.product_title}`)
+/**
+ * Removes double listings and everything that cannot be the product. Photo hits come first, in the order
+ * the marketplaces returned them and taking turns, so the visual check starts with the likeliest ones.
+ */
+export function candidates(list, search) {
+  const place = new Map(), seen = new Set(), merged = []
+  const ordered = list.map((s) => { const k = `${s._via} ${s.marketplace}`, i = place.get(k) || 0; place.set(k, i + 1); return { s, i } })
+    .sort((a, b) => (b.s._via === 'image') - (a.s._via === 'image') || a.i - b.i).map((x) => x.s)
+  for (const s of ordered) {
+    const same = squash(`${s.marketplace} ${s.supplier_name || ''} ${s.product_title} ${s.price_min}`)
     if (seen.has(s.key) || seen.has(same)) continue
     seen.add(s.key).add(same)
     merged.push(s)
   }
-  const relevant = merged.filter((s) => isRelevant(s, search))
-
-  // Similarity values are only comparable inside one photo search, so they are scaled to its best hit.
-  const top = Math.max(0, ...relevant.map((s) => s._similarity || 0))
-  // A listing that looks like the photo always scores above one that only shares words with it.
-  for (const s of relevant) {
-    const text = textOverlap(s, search)
-    const score = s._similarity !== null && top > 0 ? 50 + 25 * (s._similarity / top) + 20 * text
-      : s._via === 'image' ? 66 + 20 * text
-        : 40 + 25 * text
-    s.match_score = Math.round(Math.min(95, score))
-  }
-
-  const price = (s) => s.price_usd_min ?? Infinity
-  relevant.sort((a, b) => (price(a) === price(b) ? b.match_score - a.match_score : price(a) - price(b)))
-  // Some sellers list a token price such as ¥0.10 and quote the real one in chat. Those stay in the
-  // list but are marked, and never count as the lowest price.
-  const prices = relevant.map((s) => s.price_usd_min).filter((p) => p !== null)
-  const median = prices[Math.floor(prices.length / 2)]
-  for (const s of relevant) s.price_check = prices.length >= 8 && s.price_usd_min !== null && s.price_usd_min < median * 0.05
-  const suppliers = relevant.map(({ _similarity, _via, ...s }) => s)
-  return { suppliers, duplicates: list.length - merged.length, unrelated: merged.length - relevant.length }
+  const kept = merged.filter((s) => isCandidate(s, search))
+  return { kept, unrelated: merged.length - kept.length }
 }
 
-/** Keys of the cheapest and the closest result. */
+const GROUP = { same: 0, similar: 1, different: 2 }
+const price = (s) => s.price_usd_min ?? Infinity
+
+/** Final list: same product first, then very similar, then the rest; lowest price first inside each group. */
+export function arrange(list) {
+  // A keyword hit has to pass the visual check. A photo hit that fails it is kept, but hidden by the app.
+  const suppliers = list.filter((s) => s._via === 'image' || s.match === 'same' || s.match === 'similar')
+    .map(({ _via, ...s }) => s)
+  suppliers.sort((a, b) => (GROUP[a.match] ?? 3) - (GROUP[b.match] ?? 3) || (price(a) === price(b) ? (b.match_score ?? 0) - (a.match_score ?? 0) : price(a) - price(b)))
+  // Some sellers list a token price such as ¥0.10 and quote the real one in chat. Those stay in the
+  // list but are marked, and never count as the lowest price.
+  const prices = suppliers.map((s) => s.price_usd_min).filter((p) => p !== null).sort((a, b) => a - b)
+  const median = prices[Math.floor(prices.length / 2)]
+  for (const s of suppliers) s.price_check = prices.length >= 8 && s.price_usd_min !== null && s.price_usd_min < median * 0.05
+  return suppliers
+}
+
+/** The same company on the same marketplace. A listing without a company name stands for itself. */
+export const companyOf = (s) => (s.supplier_name ? squash(`${s.marketplace} ${s.supplier_name}`) : s.key)
+const companies = (list) => new Set(list.map(companyOf)).size
+
+/** Numbers for the page: how many of each kind, and the cheapest and closest listing of the best group there is. */
 export function highlights(suppliers) {
-  const priced = suppliers.filter((s) => s.price_usd_min !== null && !s.price_check)
+  const of = (match) => suppliers.filter((s) => s.match === match)
+  const same = of('same'), similar = of('similar')
+  const pool = same.length ? same : similar.length ? similar : suppliers
+  const priced = pool.filter((s) => s.price_usd_min !== null && !s.price_check)
   const cheapest = priced.reduce((m, s) => (!m || s.price_usd_min < m.price_usd_min ? s : m), null)
-  const best = suppliers.reduce((m, s) => (!m || s.match_score > m.match_score ? s : m), null)
-  return { cheapest_key: cheapest?.key || null, best_key: best?.key || null, lowest_price: cheapest?.price_usd_min ?? null }
+  const best = pool.reduce((m, s) => (!m || (s.match_score ?? 0) > (m.match_score ?? 0) ? s : m), null)
+  return {
+    cheapest_key: cheapest?.key || null, best_key: best?.match_score != null ? best.key : null, lowest_price: cheapest?.price_usd_min ?? null,
+    counts: { same: same.length, similar: similar.length, different: of('different').length, same_suppliers: companies(same), shown_suppliers: companies([...same, ...similar]) },
+  }
 }

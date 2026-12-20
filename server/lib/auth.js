@@ -3,7 +3,9 @@ import { settings, missingSettings } from './env.js'
 import { AppError } from './http.js'
 
 /**
- * Verifies the Supabase access token and that it belongs to OWNER_EMAIL.
+ * Verifies the Supabase access token and that the account may use SourceLens: its address is in
+ * OWNER_EMAIL or OWNER_EMAILS, or it was added to the sourcelens_owner table. Either way row level
+ * security shows data only to accounts in that table, and to each account only its own.
  * The returned client acts as that user, so row level security applies to every query.
  */
 export async function requireOwner(request) {
@@ -19,6 +21,8 @@ export async function requireOwner(request) {
   const { data, error } = await db.auth.getUser(token)
   if (error && !(error.status >= 400 && error.status < 500)) throw new AppError(503, 'auth_unavailable', 'The login service cannot be reached. Please try again.')
   if (error || !data?.user) throw new AppError(401, 'not_logged_in', 'Your session has ended. Please log in again.')
-  if ((data.user.email || '').toLowerCase() !== s.ownerEmail) throw new AppError(403, 'not_owner', 'This account cannot use SourceLens.')
-  return { db, user: data.user }
+  const email = (data.user.email || '').toLowerCase()
+  const allowed = s.ownerEmails.includes(email) || (await db.rpc('sourcelens_is_owner')).data === true
+  if (!allowed) throw new AppError(403, 'not_owner', 'This account cannot use SourceLens.')
+  return { db, user: data.user, main: email === s.ownerEmails[0] }
 }

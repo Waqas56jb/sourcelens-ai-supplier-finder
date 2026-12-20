@@ -1,15 +1,15 @@
 # SourceLens
 
-A private supplier finder for one owner. Upload a product photo, and the app identifies the product, searches wholesale marketplaces and lists the closest matches, cheapest first. You can filter them, save suppliers with notes and prepare inquiry messages in English or Chinese.
+A private supplier finder. Upload a product photo or paste an image link. The app finds the product in the photo, searches wholesale marketplaces by photo, and compares every listing photo with yours. Suppliers of the same product come first, then very similar ones, cheapest first. You can filter them, compare up to six side by side, save suppliers with notes and prepare inquiry messages in English or Chinese.
 
-Results are the closest matches found. The app never claims to have found the original factory, and it shows "Not specified" for anything a listing does not publish.
+Results are the closest matches found, not every supplier there is. The app never claims to have found the original factory, and it shows "Not specified" for anything a listing does not publish.
 
 | Path | What it is |
 |---|---|
 | `index.html`, `src/landing/` | Public landing page (its example suppliers are illustrative) |
 | `app.html`, `src/app/` | The app |
 | `api/` | Vercel functions, one file per route |
-| `server/lib/` | Vision, normalising, classifying, ranking, cache, database, login |
+| `server/lib/` | Reading photos, visual check (`visual.js`), normalising, ranking, cache, database, login |
 | `server/providers/` | One file per marketplace data source |
 | `supabase/schema.sql` | Tables, access rules, daily counters and the photo bucket |
 
@@ -35,9 +35,13 @@ The Supabase project also holds other live apps, so:
 - The setup script compares every database object before and after, in one transaction. If anything of another app would change, it rolls back.
 - Do not use `supabase db reset`, `supabase db push` or `supabase migration repair` on this project.
 - Do not change project-wide settings such as sign-up, login providers, email templates, redirect URLs or storage settings.
-- Public sign-up is on because other apps use it. That does not open SourceLens: only the user in `sourcelens_owner` whose email is `OWNER_EMAIL` gets in, and row level security gives everyone else nothing.
+- Public sign-up is on because other apps use it. That does not open SourceLens: only logins listed in `OWNER_EMAIL`, `OWNER_EMAILS` or the `sourcelens_owner` table get in, and row level security gives everyone else nothing.
 - Photos are opened with a ten-minute pass instead of the owner's login, so storage rules that other apps set for logged-in users cannot affect SourceLens.
 - The owner's login is shared with the other apps. Changing its password changes it there too.
+
+#### More than one login
+
+Each login sees only its own searches, saved suppliers and messages. Add addresses to `OWNER_EMAILS` (comma-separated), or set `CLIENT_EMAIL` and `CLIENT_PASSWORD` in `.env.local`, and run `npm run setup:db` again. It creates missing logins with their email confirmed and adds them to `sourcelens_owner`, which is enough to let them in. `OWNER_EMAIL` is the main owner and the only one who sees the estimated costs, under the round account button.
 
 ### 2. Keys
 
@@ -64,25 +68,30 @@ npm run dev                   # serves the pages and /api together
 | Name | Default | Purpose |
 |---|---|---|
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | required | Database, login and photo storage |
-| `OWNER_EMAIL` | required | The only account that may log in |
+| `OWNER_EMAIL` | required | Main owner; also sees the costs |
+| `OWNER_EMAILS` | | More logins that may use the app, comma-separated |
 | `OPENAI_API_KEY` | required | Reads photos and translates messages |
 | `VISION_PROVIDER` | `openai` | `openai` or `gemini` |
-| `VISION_MODEL` | `gpt-4.1-mini` / `gemini-3.1-flash-lite` | Any model of that provider that reads images and returns JSON |
+| `VISION_MODEL` | `gpt-5.4-mini` / `gemini-3.1-flash-lite` | Reads the photo, finds the product in it, translates messages |
+| `SCAN_MODEL` | `gpt-6-luna` / `gemini-3.1-flash-lite` | First look at all listing photos, and English titles for 1688 |
+| `JUDGE_MODEL` | `gpt-6.1-terra` / `gemini-3.1-flash-lite` | Strict comparison of the closest listings |
+| `MAX_PHOTOS_COMPARED` | `100` | Listing photos compared per search, up to 150 |
+| `MAX_STRICT_CHECKS` | `10` | Listings checked by the strict model, up to 40. The main part of the AI cost |
 | `GEMINI_API_KEY` | | Only with `VISION_PROVIDER=gemini` |
 | `APIFY_TOKEN` | | Marketplace data. Without it, results are direct search links |
-| `DATA_PROVIDERS` | `apify-1688,apify-alibaba,apify-made-in-china` | Active sources |
-| `MAX_IMAGE_RESULTS` | `40` | Listings per photo search, up to 60 |
+| `DATA_PROVIDERS` | `apify-1688,apify-1688-alt,apify-alibaba,apify-made-in-china` | Active sources, in order of preference |
+| `MAX_IMAGE_RESULTS` | `60` | Listings per photo search, up to 60 |
 | `MAX_KEYWORD_RESULTS` | `10` | Listings per keyword search, up to 60 |
 | `MAX_RUN_COST_USD` | `0.03` | Hard ceiling for one marketplace run |
-| `MAX_SEARCHES_PER_DAY` | `5` | Daily search limit |
-| `MAX_VISION_CALLS_PER_DAY` | `20` | Daily limit for reading photos |
-| `MAX_TRANSLATIONS_PER_DAY` | `50` | Daily limit for Chinese messages |
+| `MAX_SEARCHES_PER_DAY` | `0` | Daily search limit. `0` means unlimited, here and below |
+| `MAX_VISION_CALLS_PER_DAY` | `0` | Daily limit for reading photos |
+| `MAX_TRANSLATIONS_PER_DAY` | `0` | Daily limit for Chinese messages |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | port `465` | Mail server for sending inquiries. Without them, email is off |
 | `MAX_EMAILS_PER_DAY` | `20` | Daily email limit, test emails included |
 | `FX_CNY_USD` | `0.149` | USD for 1 CNY |
 | `FX_USD_EUR` | `0.934` | EUR for 1 USD |
 
-Daily limits reset at 00:00 UTC. The exchange rates are from 18 December 2026; update them now and then.
+Daily counters reset at 00:00 UTC. Searches, AI calls, marketplace calls and their estimated cost are always counted in `sourcelens_usage`, also without a limit. The exchange rates are from 18 December 2026; update them now and then.
 
 ## Data providers
 
@@ -90,13 +99,16 @@ Daily limits reset at 00:00 UTC. The exchange rates are from 18 December 2026; u
 
 | Name | Source | Search | Price on Apify |
 |---|---|---|---|
-| `apify-1688` | [scrapewise/alibaba-1688-scraper](https://apify.com/scrapewise/alibaba-1688-scraper) | Photo and Chinese keywords | $0.004 per photo, $0.001 per keyword result |
-| `apify-alibaba` | [blueskyscraper/alibaba-products-scraper](https://apify.com/blueskyscraper/alibaba-products-scraper) | English keywords | $0.0012 per result |
+| `apify-1688` | [scrapewise/alibaba-1688-scraper](https://apify.com/scrapewise/alibaba-1688-scraper) | Photo, Chinese keywords, listing details | $0.004 per photo, $0.001 per keyword result, $0.002 per opened listing |
+| `apify-1688-alt` (backup) | [blueskyscraper/1688-image-search-scraper](https://apify.com/blueskyscraper/1688-image-search-scraper) | Photo | $0.0005 per result |
+| `apify-alibaba` | [piotrv1001/alibaba-image-search-scraper](https://apify.com/piotrv1001/alibaba-image-search-scraper) | Photo | $0.02 per photo |
+| | [blueskyscraper/alibaba-products-scraper](https://apify.com/blueskyscraper/alibaba-products-scraper) | English keywords, only when the photo search fails | $0.0012 per result |
 | `apify-made-in-china` | [automation-lab/made-in-china-scraper](https://apify.com/automation-lab/made-in-china-scraper) | English keywords | $0.001 per run + $0.0009 per result |
-| `apify-1688-alt` (off) | [blueskyscraper/1688-image-search-scraper](https://apify.com/blueskyscraper/1688-image-search-scraper) | Photo | $0.0005 per result |
 | `apify-global-sources` (off) | [lentic_clockss/globalsources-scraper](https://apify.com/lentic_clockss/globalsources-scraper) | English keywords, with phone and email | $0.005 per run + $0.003 per result |
 
-**Swap a source** by editing `DATA_PROVIDERS` and redeploying. For example, `apify-1688-alt,apify-alibaba` uses the other 1688 tool and drops Made-in-China.
+A backup starts when the source before it fails, finds nothing or takes longer than 25 seconds. Keyword hits are kept only when their photo passes the visual check.
+
+**Swap a source** by editing `DATA_PROVIDERS` and redeploying. For example, `apify-1688-alt,apify-1688,apify-alibaba` prefers the other 1688 tool and drops Made-in-China.
 
 **Add a source** by writing one file in `server/providers/` that exports `name`, `marketplace`, `lang`, `ready()` and `searchByImage()` and/or `searchByKeyword()`, then listing it in `server/providers/index.js`. Any of the existing files is a template.
 
@@ -108,30 +120,44 @@ Suppliers without an address keep Copy and "Open listing to send". With the defa
 
 To check the settings, open the round account button at the top and press **Send test email to myself**.
 
+## How listings are compared
+
+1. The product is cut out of your photo, unless you cropped it yourself.
+2. A cheap model looks at up to 100 listing photos and scores each one.
+3. The closest 36 are compared one to one, together with the listing title.
+4. A stronger model repeats that for the best 10 and has the last word.
+
+The app, not the model, turns the answers into "same product", "very similar" or "less similar" (the rule is `verdict()` in `visual.js`). Colour alone does not make a product different. Scores are stored, so a listing is never checked twice for the same photo.
+
 ## Cost per search
 
-With the defaults, and prices checked in December 2026:
+Average of five real searches on 20 December 2026 (26 to 57 seconds each):
 
 | Part | Cost |
 |---|---|
-| Reading the photo (OpenAI `gpt-4.1-mini`) | $0.0013 |
-| 1688 photo search | $0.004 |
-| Alibaba, 10 listings | $0.012 |
-| Made-in-China, 10 listings | $0.010 |
-| 1688 keyword search, only when the photo finds fewer than 12 relevant listings | $0.010 |
-| **Total** | **about $0.027 to $0.037** |
+| Apify: marketplace photo searches, keywords and up to eight opened 1688 listings | $0.035 |
+| OpenAI: reading the photo | $0.002 |
+| OpenAI: visual check and English titles | $0.021 |
+| **Total** | **about $0.058** |
 
-One Chinese message costs about $0.0001. The OpenAI figures were measured on five real photos and two messages (about 2,300 to 2,600 input and 190 to 210 output tokens per photo), at $0.40 per million input tokens and $1.60 per million output tokens. OpenAI is prepaid and separate from the Apify credit.
+| Searches a day | Apify a month | OpenAI a month |
+|---|---|---|
+| 20 | $21 | $14 |
+| 50 | $52 | $36 |
+| 100 | $104 | $71 |
 
-Apify's free plan includes $5 of credit a month, or roughly 138 to 190 searches. Five a day stays within it. Vercel Hobby and Supabase Free cost nothing at this volume. A photo searched again within 7 days comes from the database at no cost.
+Apify's free plan includes $5 of credit a month, or roughly 140 searches. It also runs at most five jobs at once, so searches made at the same time wait for each other. A photo searched again within 7 days costs nothing. To spend less on AI, lower `MAX_STRICT_CHECKS`.
 
 ## Known limits
 
 - **Phone and email are rare.** 1688, Alibaba and Made-in-China keep them behind their own chat, so most suppliers only have a contact link. Global Sources publishes more, but its tool took over a minute in testing, once did not finish, and allows 10 runs on Apify's free plan. That is why it is off by default.
-- **Photo search can miss.** Plain photos of one product work best. Listings whose title does not name the product are left out, and the page says how many.
+- **The visual check can be wrong.** It compares photos and titles, not the goods. It can miss a supplier whose photo is taken from another side, and two plain products such as phone cases can look the same and still differ in material or phone model. Ask for a sample before you order.
+- **A photo with one product works best.** The app finds the main product itself; use **Adjust crop** when the photo shows several.
+- **1688 asks foreign visitors to sign in.** In testing, all 1688 listing links opened a login or a slider puzzle, and the Google Translate version did the same. A free 1688 account gets past it. The app therefore shows photos, price steps, MOQ, supplier, location and years itself, with English titles.
+- **1688 gives the MOQ only on the listing page.** The app opens up to eight same-product listings by itself after a search; others when you open them or press **Load 1688 MOQs** ($0.002 each).
 - **Some listed prices are placeholders.** A price under 5% of the typical one is marked "Check price" and never counted as the lowest.
-- **Some fields are estimates.** Match score is calculated by the app. Supplier type, dropshipping and private label are read from the listing's own words and stay empty when unclear.
-- **Third-party sources can change or stop.** When a source fails, the others are still used. When all fail, the page shows direct search links, and the search is not counted.
+- **Some fields are estimates.** The match score comes from the visual check. Supplier type, dropshipping and private label are read from the listing's own words and stay empty when unclear.
+- **Third-party sources can change or stop.** When a source fails, the backup for that marketplace is used, and the page names what failed. When all fail, the page shows direct search links, and the search is not counted.
 - **You are responsible for following each marketplace's terms.**
 - **The app cannot post on marketplaces.** It prepares and logs the message; you paste it into the listing yourself. Only email is sent from the app. Replies arrive on the marketplace or in your inbox.
 - **Vercel Hobby** is for personal, non-commercial use. A commercial project needs a paid plan.

@@ -15,19 +15,30 @@ export function must({ data, error }) {
   throw new AppError(502, 'db_error', 'The database could not complete the request. Please try again.')
 }
 
-/** Adds to today's counter. Returns false when the limit would be passed. */
+/** Adds to today's counter. Returns false when the limit would be passed. A limit of 0 means no limit. */
 export const useBudget = async (db, counter, amount = 1, limit = null) =>
-  must(await db.rpc('sourcelens_use', { p_counter: counter, p_amount: amount, p_limit: limit }))
+  must(await db.rpc('sourcelens_use', { p_counter: counter, p_amount: amount, p_limit: limit || null }))
 
-export async function usageToday(db) {
+/** Adds the estimated cost of finished calls, in USD, to today's row. */
+export const addCost = async (db, { ai = 0, data = 0 }) => {
+  if (ai > 0 || data > 0) must(await db.rpc('sourcelens_spend', { p_ai: ai, p_data: data }))
+}
+
+/** Today's counters (UTC day). The main owner also gets the estimated cost of today and this month. */
+export async function usageToday(db, main = false) {
   const s = settings()
   const date = new Date().toISOString().slice(0, 10)
-  const row = must(await db.from('sourcelens_usage').select('*').eq('date', date).maybeSingle()) || {}
-  const used = row.searches || 0
+  const rows = must(await db.from('sourcelens_usage').select('*').gte('date', date.slice(0, 8) + '01'))
+  const row = rows.find((r) => r.date === date) || {}
+  const cost = (list) => {
+    const sum = (k) => Math.round(list.reduce((n, r) => n + Number(r[k] || 0), 0) * 1e4) / 1e4
+    return { ai: sum('ai_cost'), data: sum('data_cost'), searches: list.reduce((n, r) => n + r.searches, 0) }
+  }
   return {
-    date, used, limit: s.maxSearches, remaining: Math.max(0, s.maxSearches - used),
+    date, used: row.searches || 0, limit: s.maxSearches || null,
     vision_calls: row.vision_calls || 0, provider_calls: row.provider_calls || 0, text_calls: row.text_calls || 0,
-    emails: { used: row.emails || 0, limit: s.maxEmails, ready: smtpReady(s) },
+    emails: { used: row.emails || 0, limit: s.maxEmails || null, ready: smtpReady(s) },
+    ...(main && { costs: { today: cost(row.date ? [row] : []), month: cost(rows) } }),
   }
 }
 

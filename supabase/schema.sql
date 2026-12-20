@@ -4,7 +4,7 @@
 -- every policy checks the owner table, so other users of the same project
 -- cannot read or write anything here.
 
--- 1. The single owner ---------------------------------------------------------
+-- 1. Who may use the app ---------------------------------------------------------
 create table if not exists public.sourcelens_owner (
   user_id uuid primary key references auth.users (id) on delete cascade
 );
@@ -82,6 +82,19 @@ create table if not exists public.sourcelens_usage (
   text_calls     integer not null default 0, -- message translations
   emails         integer not null default 0
 );
+-- Estimated cost in USD, added up from the published prices of each call
+alter table public.sourcelens_usage add column if not exists ai_cost   numeric not null default 0;
+alter table public.sourcelens_usage add column if not exists data_cost numeric not null default 0;
+
+-- Result of comparing one listing photo with one uploaded photo, so it is paid for only once
+create table if not exists public.sourcelens_checks (
+  user_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  photo_hash  text not null,               -- sha256 of the uploaded file
+  listing_key text not null,
+  result      jsonb not null,              -- score, match, difference, other_colour
+  created_at  timestamptz not null default now(),
+  primary key (user_id, photo_hash, listing_key)
+);
 
 -- 3. Row level security -------------------------------------------------------
 alter table public.sourcelens_searches enable row level security;
@@ -89,6 +102,7 @@ alter table public.sourcelens_results  enable row level security;
 alter table public.sourcelens_saved    enable row level security;
 alter table public.sourcelens_messages enable row level security;
 alter table public.sourcelens_usage    enable row level security;
+alter table public.sourcelens_checks   enable row level security;
 
 drop policy if exists sourcelens_searches_owner on public.sourcelens_searches;
 create policy sourcelens_searches_owner on public.sourcelens_searches for all to authenticated
@@ -112,13 +126,18 @@ create policy sourcelens_messages_owner on public.sourcelens_messages for all to
   using ((select public.sourcelens_is_owner()) and user_id = (select auth.uid()))
   with check ((select public.sourcelens_is_owner()) and user_id = (select auth.uid()));
 
--- Usage is read-only for the app; it is changed only by the function below.
+drop policy if exists sourcelens_checks_owner on public.sourcelens_checks;
+create policy sourcelens_checks_owner on public.sourcelens_checks for all to authenticated
+  using ((select public.sourcelens_is_owner()) and user_id = (select auth.uid()))
+  with check ((select public.sourcelens_is_owner()) and user_id = (select auth.uid()));
+
+-- Usage is read-only for the app; it is changed only by the functions below.
 drop policy if exists sourcelens_usage_owner on public.sourcelens_usage;
 create policy sourcelens_usage_owner on public.sourcelens_usage for select to authenticated
   using ((select public.sourcelens_is_owner()));
 
 grant select, insert, update, delete on public.sourcelens_searches, public.sourcelens_results,
-  public.sourcelens_saved, public.sourcelens_messages to authenticated;
+  public.sourcelens_saved, public.sourcelens_messages, public.sourcelens_checks to authenticated;
 grant select on public.sourcelens_usage to authenticated;
 revoke insert, update, delete on public.sourcelens_usage from authenticated, anon;
 revoke all on public.sourcelens_owner from authenticated, anon;
@@ -149,6 +168,20 @@ begin
 end $$;
 revoke all on function public.sourcelens_use(text, integer, integer) from public, anon;
 grant execute on function public.sourcelens_use(text, integer, integer) to authenticated;
+
+-- Adds the estimated cost of finished calls to today's row.
+create or replace function public.sourcelens_spend(p_ai numeric, p_data numeric)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.sourcelens_is_owner() then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  insert into public.sourcelens_usage as u (date, ai_cost, data_cost)
+  values ((now() at time zone 'utc')::date, greatest(0, coalesce(p_ai, 0)), greatest(0, coalesce(p_data, 0)))
+  on conflict (date) do update set ai_cost = u.ai_cost + excluded.ai_cost, data_cost = u.data_cost + excluded.data_cost;
+end $$;
+revoke all on function public.sourcelens_spend(numeric, numeric) from public, anon;
+grant execute on function public.sourcelens_spend(numeric, numeric) to authenticated;
 
 -- 5. Private photo storage ----------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -203,9 +236,9 @@ create policy sourcelens_uploads_pass on storage.objects for all to anon
   using (bucket_id = 'sourcelens_uploads' and (select public.sourcelens_has_pass()))
   with check (bucket_id = 'sourcelens_uploads' and (select public.sourcelens_has_pass()));
 
--- 6. Make yourself the owner --------------------------------------------------
+-- 6. Add the people who may log in -----------------------------------------------
 -- First create your user (Authentication > Users > Add user, tick "Auto Confirm
--- User"), then run this one line on its own with your email address:
+-- User"), then run this one line on its own with the email address. Each login sees only its own data:
 --
 --   insert into public.sourcelens_owner (user_id)
 --   select id from auth.users where email = 'OWNER_EMAIL_HERE' on conflict do nothing;

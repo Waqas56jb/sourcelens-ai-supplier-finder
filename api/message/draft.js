@@ -1,6 +1,6 @@
 import { ownerRoute, json, readJson, str, AppError } from '../../server/lib/http.js'
 import { settings } from '../../server/lib/env.js'
-import { useBudget } from '../../server/lib/db.js'
+import { addCost, useBudget } from '../../server/lib/db.js'
 import { toChinese } from '../../server/lib/vision.js'
 import { TEMPLATES } from '../../server/lib/templates.js'
 
@@ -30,7 +30,9 @@ export const POST = ownerRoute(async (request, { db }) => {
   const alreadyChinese = body.type === 'custom' && count(/[\u4e00-\u9fff]/g) > count(/[a-z]/gi)
   if (language === 'zh' && !alreadyChinese) {
     if (!(await useBudget(db, 'text_calls', 1, settings().maxTranslations))) throw new AppError(429, 'translation_limit', 'Today’s translation limit is reached. You can still write in English.')
-    text = await toChinese(text)
+    const spent = { ai: 0 }
+    text = await toChinese(text, spent)
+    await addCost(db, spent)
   }
   return json({ text, language })
 })
