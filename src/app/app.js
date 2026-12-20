@@ -290,7 +290,7 @@ V.messages=()=>{if(S.loading)return spin('Loading messages');const l=threads();i
  <aside class="info"><div class="im ph0">${ic('image',34)}${img(c)}<span></span><div class="bar gd"><h3 class="el">${esc(c.marketplace)}</h3>${scoreOf(c)!=null?pill(c.match_score+'%','o'):''}</div></div><dl>${[['From',usd(c)],['MOQ',moq(c)||NS],['Lead time',c.lead_time_days!=null?c.lead_time_days+' days':NS],['Type',roleText(c)||NS]].map(x=>`<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl><button class="btn sm" data-sup="${esc(c.key)}">View supplier</button></aside>`:''}</div>`};
 /* ---------------- supplier drawer ---------------- */
 /* A page on 1688 in English. Google Translate opens the public listing page, nothing is signed in or bypassed. */
-const UNIT={件:'pieces',个:'pieces',只:'pieces',条:'pieces',顶:'pieces',台:'pieces',套:'sets',双:'pairs',对:'pairs',米:'metres',包:'packs',盒:'boxes'};
+const UNIT={件:'pieces',个:'pieces',块:'pieces',只:'pieces',条:'pieces',顶:'pieces',台:'pieces',套:'sets',双:'pairs',对:'pairs',米:'metres',包:'packs',盒:'boxes'};
 const translated=u=>'https://translate.google.com/translate?sl=zh-CN&tl=en&u='+encodeURIComponent(u);
 function openSup(key){const s=S.sup.get(key);if(!s)return toast('These details are no longer available','triangle-alert');const c=s.contact||{},k=esc(s.key);
   const row=(i,v,l,href)=>v?`<div class="li"><div class="th o" style="width:46px;height:46px">${ic(i,18)}</div><div class="grow">${href?`<a class="el" href="${esc(href)}"><b>${esc(v)}</b></a>`:`<b class="el">${esc(v)}</b>`}<small>${l}</small></div><button class="ib s bgp" data-copy="${esc(v)}" aria-label="Copy ${l.toLowerCase()}">${ic('copy',15)}</button></div>`:'';
