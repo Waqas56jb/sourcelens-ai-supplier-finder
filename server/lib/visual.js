@@ -2,7 +2,7 @@ import { settings } from './env.js'
 import { must } from './db.js'
 import { str } from './http.js'
 import { fetchImage } from './image.js'
-import { fingerprint, numbered, redraw, samePicture } from './picture.js'
+import { fingerprint, numbered, photoPrint, redraw, samePhotograph, samePicture } from './picture.js'
 import { ask, object, toEnglish } from './vision.js'
 
 /**
@@ -68,7 +68,8 @@ const firstVerdict = (score) => ({ match: score >= CLOSE ? 'similar' : 'differen
 // The marketplaces' picture servers make smaller copies on request, which download much faster.
 const smaller = (url) => url.replace(/(\.(?:jpe?g|png))_\d+x\d+\.\w+$/i, '$1').replace(/^(https:\/\/(?:cbu01|s|sc\d+)\.alicdn\.com\/.+\.(?:jpe?g|png))$/i, '$1_600x600.jpg')
 
-async function loadPhoto(url) {
+/** A listing photo, small enough to compare. */
+export async function loadPhoto(url) {
   for (const address of new Set([smaller(url), url])) {
     try { return await redraw(await fetchImage(address, 7000), 512) } catch { /* try the original size */ }
   }
@@ -79,6 +80,22 @@ async function loadPhoto(url) {
 async function inTurn(list, size, fn) {
   let next = 0
   await Promise.all(Array.from({ length: Math.min(size, list.length) }, async () => { while (next < list.length) await fn(list[next++]) }))
+}
+
+/**
+ * Marks the listings that show the very same photographs as the shop. They sell the same product, also when their
+ * main photo shows another colour or side and was judged to be only similar. shop: links of the shop's photos.
+ * listings: [{ supplier, links }]. A photo that cannot be loaded is left out.
+ */
+export async function findSamePhotos(shop, listings) {
+  const prints = async (links) => (await Promise.all(links.map(async (link) => { const p = await loadPhoto(link); return p && photoPrint(p.buffer) }))).filter(Boolean)
+  const own = await prints(shop)
+  if (!own.length) return
+  await inTurn(listings, 4, async ({ supplier, links }) => {
+    const found = await prints([...new Set(links)].slice(0, 14))
+    supplier.same_photo = found.some((a) => own.some((b) => samePhotograph(a, b)))
+    if (supplier.same_photo && supplier.match !== 'same') Object.assign(supplier, { match: 'same', match_score: 95, difference: null })
+  })
 }
 
 /** One call, repeated once if it fails. Running out of credit is remembered, so the app can say so. */

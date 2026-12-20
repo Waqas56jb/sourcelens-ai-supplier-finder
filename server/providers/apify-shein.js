@@ -20,6 +20,9 @@ export function sheinProduct(address) {
   return id ? { id, shop: url.hostname.split('.')[0].toLowerCase() } : null
 }
 
+/** Without the size suffix the picture server returns the full photo. */
+const full = (link) => String(link).replace(/_thumbnail_\d+x\d*(?=\.\w+$)/, '')
+
 /** SHEIN titles start with the label in capitals, such as "STYNVO Men's hoodie". Its own name is not a label. */
 const labelOf = (title) => { const word = String(title || '').match(/^([A-Z][A-Z0-9&'-]{2,})\s/)?.[1]; return word && word !== 'SHEIN' ? word : null }
 
@@ -33,8 +36,7 @@ export async function readShein({ id, shop }) {
     const row = rows.find((r) => String(r.goodsId) === id)
     if (!row?.image) throw new Error('not found')
     return {
-      // Without the size suffix the picture server returns the full photo.
-      image: row.image.replace(/_thumbnail_\d+x\d*(?=\.\w+$)/, ''), title: row.title || null, url: row.url || null,
+      image: full(row.image), images: (Array.isArray(row.images) ? row.images : []).map(full).slice(0, 6), title: row.title || null, url: row.url || null,
       price: row.price > 0 ? row.price : null, currency: row.price > 0 ? row.currency || null : null, brand: labelOf(row.title),
     }
   }

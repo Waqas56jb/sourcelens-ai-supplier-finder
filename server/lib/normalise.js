@@ -8,6 +8,7 @@ export const amount = (v) => {
   return Number.isFinite(n) && n > 0 ? n : null
 }
 const whole = (v) => { const n = amount(v); return n === null ? null : Math.max(1, Math.round(n)) }
+const yes = (v) => (typeof v === 'boolean' ? v : null)
 const round = (n) => (n === null ? null : Math.round(n * 1000) / 1000)
 
 /** Only http(s) links get through; "//host/..." becomes https. */
@@ -51,7 +52,7 @@ const photos = (...lists) => [...new Set(lists.flat().map(webLink).filter(Boolea
  *
  * raw: { marketplace, id, url, title, image, images, price_min, price_max, currency, price_tiers, moq, moq_unit,
  *        supplier_name, location, years, verified, business_type, tags, lead_time, response_rate,
- *        ships_direct, dropshipping, private_label, contact, via }
+ *        ships_direct, dropshipping, private_label, factory_checked, borrowed_photos, contact, via }
  */
 export function normalise(raw, { category }) {
   const title = clean(raw.title), listing = webLink(raw.url)
@@ -75,6 +76,7 @@ export function normalise(raw, { category }) {
     supplier_name: clean(raw.supplier_name, 160), location: clean(raw.location, 120), years_in_business: whole(raw.years),
     verified: typeof raw.verified === 'boolean' ? raw.verified : null,
     supplier_type: supplierType(raw.business_type, raw.supplier_name, terms.dropshipping),
+    factory_checked: raw.factory_checked === true, borrowed_photos: yes(raw.borrowed_photos),
     dropshipping: terms.dropshipping, private_label: terms.private_label,
     direct_shipping: raw.ships_direct === true ? true : terms.direct_shipping,
     small_orders: moq === null ? null : moq <= 10,
@@ -98,5 +100,6 @@ export function addDetails(supplier, raw) {
     ...supplier, ...(prices.price_min !== null && prices), moq, moq_unit: clean(raw.moq_unit, 20) || supplier.moq_unit,
     small_orders: moq === null ? null : moq <= 10, dropshipping, lead_time_days: whole(raw.lead_time) ?? supplier.lead_time_days,
     images: photos(supplier.product_image, raw.images || [], supplier.images || []), stock: whole(raw.stock), detailed: true,
+    factory_account: yes(raw.factory_account), borrowed_photos: yes(raw.borrowed_photos) ?? supplier.borrowed_photos ?? null, own_design: raw.own_design === true,
   }
 }

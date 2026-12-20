@@ -201,10 +201,11 @@ export async function runSearch(request, { db, user, main }, emit) {
     const marks = highlights(suppliers)
     if (!suppliers.length && !notice) notice = 'empty'
 
+    const earlier_matches = check.checked ? await earlierMatches(db, image.hash, product.product_name, suppliers) : new Map()
     const status = {
       version: VERSION, source: suppliers.length ? 'live' : 'fallback', notice, sources: reports, unrelated,
       collected: found.length, compared: check.checked, counts: marks.counts, cropped: Boolean(cut || image.cropped),
-      leads: check.checked ? leads(suppliers, product.attributes, await earlierMatches(db, image.hash, product.product_name, suppliers)) : [],
+      leads: check.checked ? leads(suppliers, product.attributes, earlier_matches) : [], earlier_matches: Object.fromEntries(earlier_matches),
       cost: spent, seconds: Math.round((Date.now() - started) / 100) / 10,
     }
     const search = must(await db.from('sourcelens_searches').insert({

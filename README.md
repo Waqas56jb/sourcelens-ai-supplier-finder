@@ -144,7 +144,9 @@ In testing, SHEIN, Amazon.com, IKEA and Shopify shops such as Soundcore worked. 
 
 Same product first, then very similar ones. Inside each group: MOQ 1, then dropshipping, MOQ 2, MOQ up to 10, MOQ not known yet, larger quantities. Inside each of those the closest matches and then the lowest prices come first. Lowest price, lowest MOQ and best match can be chosen instead.
 
-**Strongest factory leads** lists up to three companies with evidence: they sell the same product and are listed as a manufacturer, they matched other products you searched, or they use the product's label in their own 1688 listings (for an unknown label, one extra keyword search of about $0.01). It is evidence, not proof: many 1688 resellers also call themselves a factory. Famous brands get no leads, because sellers of their designs on these marketplaces are not their factories.
+**Strongest factory leads** lists up to three companies with evidence: their 1688 listing has the same photographs as the shop page (also when only the colour was changed), they sell the same product and have a factory account, they matched other products you searched, or they use the product's label in their own 1688 listings (for an unknown label, one extra keyword search of about $0.01). It is evidence, not proof: photographs can be copied, and many 1688 resellers also call themselves a factory. Famous brands get no leads, because sellers of their designs on these marketplaces are not their factories.
+
+**Factory or reseller** (`src/shared/role.js`): "Verified factory" means 1688 inspected it. "Listed as factory" means the company has a factory account, which nobody checked. "Reseller" is a trader, a shop on AliExpress or DHgate, or a 1688 seller whose photos were uploaded by another seller's account. The last two need the opened listing, which the app does for the eight strongest candidates.
 
 ## Cost per search
 

@@ -47,4 +47,16 @@ export function samePicture(a, b) {
   return sum / a.length < 4
 }
 
+const FINE = [64, 80]
+/** A larger, grey fingerprint, for telling whether two files are the very same photograph. */
+export const photoPrint = (buffer) => sharp(buffer, { failOn: 'none', limitInputPixels: 60e6 }).resize(...FINE, { fit: 'fill' }).flatten({ background: '#fff' }).greyscale().raw().toBuffer()
+/** True for the same photograph in another size or compression; another photo of the same product stays below. */
+export function samePhotograph(a, b) {
+  const mean = (v) => v.reduce((sum, x) => sum + x, 0) / v.length
+  const ma = mean(a), mb = mean(b)
+  let ab = 0, aa = 0, bb = 0
+  for (let i = 0; i < a.length; i++) { const x = a[i] - ma, y = b[i] - mb; ab += x * y; aa += x * x; bb += y * y }
+  return aa > 0 && bb > 0 && ab / Math.sqrt(aa * bb) > 0.99
+}
+
 export const sha256 = (buffer) => createHash('sha256').update(buffer).digest('hex')

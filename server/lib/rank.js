@@ -1,4 +1,5 @@
 import { byOrder } from '../../src/shared/order.js'
+import { isMaker, roleOf } from '../../src/shared/role.js'
 
 /** Accessory filter, duplicate removal, groups, default order and factory leads. */
 
@@ -94,10 +95,11 @@ export function highlights(suppliers) {
 
 /**
  * The companies that are most likely to make the product, with the reasons, at most three. A lead needs evidence:
- * it uses the product's own label in its listings, or it sells the same product and is either listed as a
- * manufacturer or already had the same match for other products of this owner. It is never proof.
+ * its listing has the very same photographs as the shop, it uses the product's own label in its listings, or it
+ * sells the same product and is either a factory account or already had the same match for other products of this
+ * owner. Resellers only count with the shop's photographs. It is never proof.
  * For a famous brand there are no leads: whoever offers its design on these marketplaces is not its factory.
- * earlier: company -> number of other products. Returns [{ key, label, same, maker, verified, earlier }].
+ * earlier: company -> number of other products. Returns [{ key, photo, label, same, maker, checked, design, earlier }].
  */
 export function leads(suppliers, { brand, brand_known }, earlier = new Map()) {
   if (brand && brand_known !== false) return []
@@ -106,8 +108,9 @@ export function leads(suppliers, { brand, brand_known }, earlier = new Map()) {
   return [...groups].map(([company, list]) => {
     const has = (test) => list.some(test)
     const label = list.find((s) => usesLabel(s, brand)), same = list.find((s) => s.match === 'same')
-    const lead = { key: (same || label || list[0]).key, label: Boolean(label), same: Boolean(same), maker: has((s) => s.supplier_type === 'manufacturer'), verified: has((s) => s.verified === true), earlier: earlier.get(company) || 0 }
-    return { lead, score: (lead.same ? 4 : 0) + (lead.label ? 5 : 0) + Math.min(lead.earlier, 3) + (lead.maker ? 2 : 0) + (lead.verified ? 1 : 0), best: same?.match_score ?? 0 }
-  }).filter(({ lead }) => lead.label || (lead.same && (lead.maker || lead.earlier)))
+    const photo = list.find((s) => s.same_photo === true)
+    const lead = { key: (photo || same || label || list[0]).key, photo: Boolean(photo), label: Boolean(label), same: Boolean(same), maker: has(isMaker), checked: has((s) => s.factory_checked === true), design: has((s) => s.own_design === true), earlier: earlier.get(company) || 0 }
+    return { lead, score: (lead.photo ? 8 : 0) + (lead.same ? 4 : 0) + (lead.label ? 5 : 0) + Math.min(lead.earlier, 3) + (lead.maker ? 2 : 0) + (lead.checked ? 2 : 0) + (lead.design ? 2 : 0), reseller: !lead.maker && has((s) => roleOf(s) === 'reseller'), best: same?.match_score ?? 0 }
+  }).filter(({ lead, reseller }) => lead.photo || (!reseller && (lead.label || (lead.same && (lead.maker || lead.earlier)))))
     .sort((a, b) => b.score - a.score || b.best - a.best).slice(0, 3).map((x) => x.lead)
 }
