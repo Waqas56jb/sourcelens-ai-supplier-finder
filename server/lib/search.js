@@ -10,6 +10,7 @@ import { normalise } from './normalise.js'
 import { arrange, candidates, companyOf, highlights, leads } from './rank.js'
 import { searchLinks } from './links.js'
 import { activeProviders } from '../providers/index.js'
+import { europeCost, europeFactories, europeReady } from '../providers/apify-europages.js'
 
 /** A photo source that has not answered after this time gets help from the next one for that marketplace. */
 const SLOW = 25000
@@ -32,7 +33,7 @@ async function payload(db, search, suppliers, extra = {}) {
   return {
     search: rest, results: suppliers, ...highlights(suppliers), links: searchLinks(search),
     source: status.source, notice: status.notice ? { code: status.notice, message: NOTICES[status.notice] } : null,
-    sources: status.sources || [], leads: status.leads || [], unrelated: status.unrelated || 0, compared: status.version >= 2 && !['ai_credit', 'unchecked'].includes(status.notice), ...extra,
+    sources: status.sources || [], leads: status.leads || [], europe: status.europe || null, unrelated: status.unrelated || 0, compared: status.version >= 2 && !['ai_credit', 'unchecked'].includes(status.notice), ...extra,
   }
 }
 
@@ -114,6 +115,23 @@ async function searchLabel(db, providers, product, spent) {
   return found.map((x) => ({ ...x, _via: 'label' }))
 }
 
+/**
+ * Manufacturers in Europe for the Europe tab. They come from a company directory, not from the photo, so they are
+ * kept apart from the marketplace results. A failure only leaves the tab with its reason.
+ */
+async function searchEurope(db, product, spent) {
+  if (!europeReady()) return null
+  try {
+    await useBudget(db, 'provider_calls')
+    const { factories, query, collected } = await europeFactories(product)
+    spent.data += europeCost(collected)
+    return { ok: true, query, factories }
+  } catch (err) {
+    console.error('provider: europages', err.message)
+    return { ok: false, factories: [], code: err.code || 'failed', reason: `Europages ${err.message}` }
+  }
+}
+
 /** How many other products of this owner each of these suppliers was already the same match for. */
 async function earlierMatches(db, hash, name, suppliers) {
   const names = [...new Set(suppliers.filter((s) => s.match === 'same' && s.supplier_name).map((s) => s.supplier_name))].slice(0, 40)
@@ -174,16 +192,17 @@ export async function runSearch(request, { db, user, main }, emit) {
     const cut = image.cropped ? null : await cropTo(image, product.attributes.box)
     const photo = cut || image, photoPath = cut ? path.replace('.jpg', '-product.jpg') : path
     const providers = activeProviders()
-    let notice = null, found = [], reports = []
+    let notice = null, found = [], reports = [], europe = null
     if (!providers.length) notice = 'not_configured'
     else if (!(await useBudget(db, 'searches', 1, s.maxSearches))) notice = 'limit'
     else {
       if (cut) await keep(photoPath, cut.buffer)
       const { data: link } = await store.createSignedUrl(photoPath, 3600)
       if (link?.signedUrl) {
-        const label = searchLabel(db, providers, product, spent)
+        const label = searchLabel(db, providers, product, spent), abroad = searchEurope(db, product, spent)
         ;({ found, reports } = await searchMarketplaces(db, providers, link.signedUrl, product, spent))
         found.push(...await label)
+        europe = await abroad
       }
       if (!reports.some((r) => r.ok)) {
         notice = reports.some((r) => r.code === 'no_credit') ? 'data_credit' : 'failed'
@@ -205,7 +224,7 @@ export async function runSearch(request, { db, user, main }, emit) {
     const status = {
       version: VERSION, source: suppliers.length ? 'live' : 'fallback', notice, sources: reports, unrelated,
       collected: found.length, compared: check.checked, counts: marks.counts, cropped: Boolean(cut || image.cropped),
-      leads: check.checked ? leads(suppliers, product.attributes, earlier_matches) : [], earlier_matches: Object.fromEntries(earlier_matches),
+      leads: check.checked ? leads(suppliers, product.attributes, earlier_matches) : [], earlier_matches: Object.fromEntries(earlier_matches), europe,
       cost: spent, seconds: Math.round((Date.now() - started) / 100) / 10,
     }
     const search = must(await db.from('sourcelens_searches').insert({

@@ -36,6 +36,8 @@ export function settings() {
     // Country for AliExpress prices and availability, two letters.
     shipTo: text('SHIP_TO', 'FR').toUpperCase(),
     maxRunCostUsd: number('MAX_RUN_COST_USD', 0.03),
+    // European manufacturers asked from Europages per search, for the Europe tab. 0 switches the tab off.
+    europeResults: Math.min(40, number('EUROPE_RESULTS', 15)),
     // Listing photos compared with the buyer's photo, and how many of the closest get the strict check.
     maxScan: Math.min(200, number('MAX_PHOTOS_COMPARED', 150)),
     maxJudge: Math.min(40, number('MAX_STRICT_CHECKS', 10)),

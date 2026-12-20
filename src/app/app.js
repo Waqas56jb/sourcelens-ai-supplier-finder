@@ -15,9 +15,10 @@ document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e
    sup      every supplier seen, by key, so the drawer opens from any view
    saved    Map of supplier key -> saved row {id, supplier, note}
    cmp      suppliers picked for the comparison
-   opening  1688 listings whose details are being loaded, tried: those already asked for */
+   opening  1688 listings whose details are being loaded, tried: those already asked for
+   region   the results tab: 'china' (marketplaces) or 'europe' (European manufacturers) */
 const fresh=()=>({view:'home',res:null,latest:null,searches:[],saved:new Map(),msgs:[],email:'',test:null,sup:new Map(),usage:null,loading:true,err:null,retry:null,
- plat:'All',flags:new Set(),cat:'All',dropFirst:false,sort:'first',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),chat:null,text:'',lang:'en',busy:false,open:null});
+ plat:'All',region:'china',flags:new Set(),cat:'All',dropFirst:false,sort:'first',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),chat:null,text:'',lang:'en',busy:false,open:null});
 let S=fresh();
 const FLAGS=[['moq1','MOQ 1','user'],['dropshipping','Dropshipping or MOQ 1–2','truck'],['small_orders','Small orders','package'],['private_label','Private label','sparkles'],['direct_shipping','Direct shipping','map-pin'],['verified','Verified','badge-check'],['maker','Factories only','factory']];
 const PLATS=['1688','Alibaba','AliExpress','Made-in-China','DHgate','Global Sources'];
@@ -146,6 +147,24 @@ const sourceCard=x=>x&&link(x.url)?`<a class="li src" href="${link(x.url)}" targ
 /* Companies with evidence that they may make the product. The server gives the reasons, and never says it is certain. */
 function leadCard(r){const l=(r.leads||[]).map(x=>({...x,s:S.sup.get(x.key)})).filter(x=>x.s),brand=esc(r.search.attributes?.brand||'');if(!l.length)return '';
  return `<section class="card leads"><div><h2>Strongest factory leads</h2><p class="s">Evidence, not proof. Ask them if they make this product.</p></div>${l.map(x=>`<button class="li" data-sup="${esc(x.key)}">${thumb(x.s)}<div class="grow"><b class="el">${nameOf(x.s)}</b><span class="r wrap">${[x.photo&&'Same photos as the shop',x.same&&'Same product',x.label&&`Uses the name ${brand}`,x.checked?'Verified factory':(x.maker&&'Listed as factory'),x.design&&'Says it is its own design',x.earlier&&`Matched ${x.earlier} other ${x.earlier===1?'product':'products'} of yours`,x.s.moq!=null&&'MOQ '+moq(x.s)].filter(Boolean).map(t=>pill(t,'g')).join('')}</span></div><div class="price sm">${usd(x.s)}</div></button>`).join('')}</section>`}
+/* ---------------- Europe ---------------- */
+/* Two tabs: marketplace suppliers, which are mostly in China, and manufacturers in Europe for shorter delivery. */
+const regionTabs=(r,close)=>{const e=r.europe,n=e?.ok?e.factories.length:null;return `<div class="seg" role="tablist" aria-label="Where the suppliers are">${[['china','Factories in China',close,'factory'],['europe','Factories in Europe',n,'globe']].map(([k,t,c,i])=>`<button role="tab" class="${S.region===k?'on':''}" data-region="${k}" aria-selected="${S.region===k}">${ic(i,17)}<span>${t}</span>${c!=null?`<b>${c}</b>`:''}</button>`).join('')}</div>`};
+const REGION=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null;
+const countryOf=c=>{try{return REGION?.of(c)||c}catch{return c}};
+/* Europages lists companies and what they make, not stock: there is no price or MOQ, and nothing is said to be this exact item. */
+const euCard=(f,i)=>`<div class="sc eu" style="animation-delay:${Math.min(i,12)*.05}s">
+ <div class="im ph0">${ic('factory',34)}${link(f.image)?`<img class="pi" src="${link(f.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`:''}<div class="r sp tp"><div class="r wrap tg">${pill(esc(countryOf(f.country)),'gd','map-pin')}</div></div><div class="r sp bt2">${pill('Europages','k')}${f.quick?pill('Replies within a day','gd'):''}</div></div>
+ <div class="bd"><h3>${esc(f.product?.name||f.name)}</h3><div class="s el">${esc(f.name)}</div><div class="s r loc">${ic('map-pin',14)}<span class="el">${esc([f.city,countryOf(f.country)].filter(Boolean).join(', '))}</span></div>
+ <div class="r tags">${f.types.map(t=>pill(esc(t),t==='Manufacturer'?'o':'g',t==='Manufacturer'?'factory':'')).join('')}${f.founded?pill('Since '+f.founded,'g'):''}${f.staff?pill(esc(f.staff)+' staff','g'):''}</div>
+ <div class="s" style="margin-top:auto;padding-top:4px">Price and MOQ: ask the factory</div>
+ <div class="r acts">${link(f.profile_url)?`<a class="btn sm grow" href="${link(f.profile_url)}" target="_blank" rel="noopener noreferrer">${ic('message-circle',16)}Contact on Europages</a>`:''}${/^https?:\/\//.test(f.website||'')?`<a class="ib o" style="width:46px;height:46px" href="${esc(f.website)}" target="_blank" rel="noopener noreferrer" aria-label="Website of ${esc(f.name)}">${ic('external-link',18)}</a>`:''}</div></div></div>`;
+function europeView(r){const e=r.europe,q=r.search;
+ if(!e)return note('globe','<b>Factories in Europe were not searched for this product yet.</b> Searches made from now on include them. Search again to see them.',q.image_url?again:'');
+ if(!e.ok)return note('triangle-alert',`<b>${esc(e.reason)}.</b> The factories in China are not affected. Search again in a few minutes to see the European ones.`,q.image_url?again:'');
+ if(!e.factories.length)return note('globe',`<b>No manufacturer in Europe came back for “${esc(e.query)}”.</b> The European directory has no company that shows this kind of product. The factories in China are in the other tab.`);
+ return `${note('globe',`<b>${count(e.factories.length).replace('supplier','manufacturer')} in Europe that make ${esc(e.query)} products.</b> They come from Europages, the European business directory, and usually make to order. None of them is shown to sell this exact item, so send them your photo. Prices and MOQ are not listed. Delivery inside Europe is shorter than from China.`)}
+ ${head('Manufacturers in Europe',e.factories.length)}<div class="grid">${e.factories.map(euCard).join('')}</div>`}
 const linkCards=r=>`<div class="links">${r.links.map(l=>`<a class="li" href="${link(l.url)}" target="_blank" rel="noopener noreferrer"><div class="th o">${ic('external-link',20)}</div><div class="grow"><b>Search on ${esc(l.marketplace)}</b><small class="el">${esc(l.keywords)}</small></div><span class="e">${ic('chevron-right',18)}</span></a>`).join('')}</div>`;
 V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div class="th o">${ic('triangle-alert',22)}</div><div class="grow"><h3>${S.retry?'The search did not finish':'This search did not open'}</h3><p class="s">${esc(S.err)}</p></div><div class="r wrap">${S.retry?'<button class="btn o sm" data-act="retry">Try again</button>':''}<button class="btn sm" data-act="pick">Choose another photo</button></div></div></div>`;
  if(!S.res)return S.loading||S.busy?spin('Loading results'):empty('No results yet','bag_pe','home','Start a search');
@@ -160,6 +179,8 @@ V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div cl
   ${sourceCard(a.source)}
   ${about.length?`<div class="card at"><div class="lbl">Detected</div><div class="r wrap" style="gap:6px">${about.map(x=>`<span class="pill" style="background:var(--bg)">${esc(x)}</span>`).join('')}</div></div>`:''}
  </div><div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+  ${regionTabs(r,close)}
+  ${S.region==='europe'?europeView(r):`
   ${a.is_branded?`<div class="card pe note"><div class="th o">${ic('badge-check',22)}</div><p class="grow">${r.compared&&n&&!r.counts.same
    ?`<b>${a.brand?esc(a.brand):'This'} is a brand, and its exact design was not found.</b> Brands often have designs made only for them, which factories do not offer to others. The closest designs are below.${maker?' Suppliers with a private label option may make a similar one for you.':''}`
    :`<b>${a.brand?esc(a.brand)+' branding was seen in this photo.':'This looks like a branded product.'}</b> Results are wholesalers, resellers or compatible products. Verify the seller before you buy.`}</p>${!r.counts.same&&maker?`<button class="btn sm" data-flag="private_label">${ic('sparkles',16)}${S.flags.has('private_label')?'Show all':'Show private label'}</button>`:''}</div>`:''}
@@ -175,6 +196,7 @@ V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div cl
   ${groups(r)}
   <h3 style="padding:10px 4px 0">Keep looking on the marketplaces</h3>`:''}
   ${linkCards(r)}
+  `}
   <div class="s" style="text-align:center;padding:6px">Results are the closest matches found. The exact original factory cannot be confirmed. Match scores compare the listing photo with yours and are estimates. USD prices use a fixed exchange rate.${r.unrelated?` ${r.unrelated} unrelated ${r.unrelated===1?'listing was':'listings were'} left out.`:''}</div>
  </div></div>`};
 /* ---------------- compare ---------------- */
@@ -283,7 +305,7 @@ function closeSup(){$('#sheet').dataset.key='';document.documentElement.classLis
 /* ---------------- search flow ---------------- */
 /* Which listings are opened by themselves: the factory leads, then factories with the closest designs. One per company. */
 const toOpen=r=>[...new Set([...(r.leads||[]).map(x=>x.key),...cards(r.results.filter(shown)).map(x=>x.s).sort((a,b)=>RANK[a.match]-RANK[b.match]||isMaker(b)-isMaker(a)||byOrder(a,b)).map(s=>s.key)])];
-function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
+function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.region='china';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
 /* The four steps follow the server: each one completes when that stage has really finished. */
 const STAGES=['read','detect','search','compare'],STEPS=['Reading the photo','Detecting the product','Searching marketplaces','Comparing with your photo'];
 /* input is a photo (Blob) or { link } to a picture. cropped: the person already cut it down to the product. */
@@ -352,7 +374,7 @@ $('#file').onchange=e=>{readFile(e.target.files[0]);e.target.value=''};
 document.addEventListener('error',e=>{if(e.target.classList?.contains('pi'))e.target.remove()},true);
 document.addEventListener('change',async e=>{const row=S.saved.get(e.target.dataset?.note);if(!row?.id)return;
  try{row.note=(await api.note(row.id,e.target.value)).note;toast('Note saved')}catch(x){oops(x)}});
-document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-act],[data-sample],[data-save],[data-msg],[data-sup],[data-plat],[data-flag],[data-cat],[data-hist],[data-chat],[data-tpl],[data-send],[data-mail],[data-copy],[data-cmp],[data-pic],#back,#bell,#veil');if(!t)return;const d=t.dataset;
+document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-act],[data-sample],[data-save],[data-msg],[data-sup],[data-plat],[data-flag],[data-cat],[data-hist],[data-chat],[data-tpl],[data-send],[data-mail],[data-copy],[data-cmp],[data-pic],[data-region],#back,#bell,#veil');if(!t)return;const d=t.dataset;
  if(t.id==='veil')return closeSup();if(t.id==='bell')return go('messages');
  if(t.id==='back'){if(S.view==='messages'&&S.chat&&innerWidth<=980){S.chat=null;return render()}return go(S.view==='compare'?'results':'home')}
  if(d.save)return toggleSave(d.save);if(d.cmp)return toggleCmp(d.cmp);
@@ -368,6 +390,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-
 if(d.act==='dropfirst'){S.dropFirst=!S.dropFirst;return render()}
  if(d.act==='clear'){S.flags.clear();S.plat='All';S.cat='All';return render()}if(d.act==='lang'){S.lang=S.lang==='en'?'zh':'en';return render()}
  if(d.sample)return runSample(d.sample);if(d.hist)return openHistory(d.hist);
+ if(d.region){S.region=d.region;return render(true)}
  if(d.plat){S.plat=d.plat;return render()}if(d.cat){S.cat=d.cat;return render()}if(d.flag){S.flags.has(d.flag)?S.flags.delete(d.flag):S.flags.add(d.flag);return render()}
  if(d.chat){if(S.chat!==d.chat)S.text='';S.chat=d.chat;if(S.view!=='messages'){S.fromMsg=true;return go('messages')}return render()}
  if(d.tpl)return draft(d.tpl);if(d.send)return sendVia(d.send);

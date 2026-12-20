@@ -7,9 +7,11 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
  * Runs an Apify Actor and returns its rows. Throws with a short reason the app can show;
  * code is 'no_credit' when the Apify account has used up its money.
  */
-export async function runActor(actor, input, { timeout = 60 } = {}) {
+export async function runActor(actor, input, { timeout = 60, maxCost, memory } = {}) {
   const s = settings()
-  const query = new URLSearchParams({ timeout: String(timeout), maxTotalChargeUsd: String(s.maxRunCostUsd), clean: 'true' })
+  // maxCost lifts the usual cap for a source that costs more per run; memory (MB) keeps a light run small.
+  const query = new URLSearchParams({ timeout: String(timeout), maxTotalChargeUsd: String(Math.max(s.maxRunCostUsd, maxCost || 0)), clean: 'true' })
+  if (memory) query.set('memory', String(memory))
   const deadline = Date.now() + 30000
   let res, detail = ''
   for (;;) {

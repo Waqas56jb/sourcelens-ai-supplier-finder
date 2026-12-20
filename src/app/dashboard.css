@@ -257,3 +257,12 @@ main{max-width:1560px;width:100%}
 .leads .li{padding:12px 0;border-radius:0;background:none}.leads .li+.li{border-top:1px solid var(--ln)}.leads .r{gap:6px;margin-top:6px}.leads .pill{height:26px;padding:0 10px;font-size:11.5px}
 .src{color:inherit;text-decoration:none}
 @media(max-width:620px){.src{grid-column:1/-1}.leads{padding:18px 18px 8px}.leads .li{align-items:flex-start}}
+/* China and Europe tabs on the results page */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px;border-radius:99px;background:#fff}
+.seg button{height:48px;border-radius:99px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:14.5px;color:var(--ink);transition:.2s;min-width:0}
+.seg button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg button b{min-width:24px;height:24px;padding:0 7px;border-radius:99px;background:var(--bg);font-size:12px;display:grid;place-items:center}
+.seg button.on{background:var(--dark);color:#fff}.seg button.on b{background:var(--or);color:#fff}
+.seg button:not(.on):hover{background:var(--bg)}
+.sc.eu .acts .btn{gap:6px;text-decoration:none}.sc.eu .bt2{justify-content:flex-start;flex-wrap:wrap;gap:6px}
+@media (max-width:560px){.seg button{font-size:13px;gap:6px;height:44px}.seg button svg{display:none}}
