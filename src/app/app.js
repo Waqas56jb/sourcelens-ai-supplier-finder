@@ -17,8 +17,8 @@ document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e
 const fresh=()=>({view:'home',res:null,latest:null,searches:[],saved:new Map(),msgs:[],email:'',test:null,sup:new Map(),usage:null,loading:true,err:null,retry:null,
  plat:'All',flags:new Set(),cat:'All',dropFirst:false,sort:'price',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),chat:null,text:'',lang:'en',busy:false,open:null});
 let S=fresh();
-const FLAGS=[['dropshipping','Dropshipping (no MOQ)','truck'],['small_orders','Small orders','package'],['private_label','Private label','sparkles'],['direct_shipping','Direct shipping','map-pin'],['verified','Verified','badge-check'],['maker','Manufacturers only','factory']];
-const PLATS=['1688','Alibaba','Made-in-China','Global Sources'];
+const FLAGS=[['dropshipping','Dropshipping or MOQ 1–2','truck'],['small_orders','Small orders','package'],['private_label','Private label','sparkles'],['direct_shipping','Direct shipping','map-pin'],['verified','Verified','badge-check'],['maker','Manufacturers only','factory']];
+const PLATS=['1688','Alibaba','AliExpress','Made-in-China','DHgate','Global Sources'];
 const TYPES={manufacturer:'Manufacturer',trading_company:'Wholesaler',dropshipper:'Dropshipper'};
 /* ---------------- helpers ---------------- */
 /* Listing text comes from other websites, so everything printed goes through esc(). */
@@ -96,7 +96,7 @@ V.home=()=>`<div class="dash fade">
  <div class="up"><h1>Find the <em>supplier</em> for any product</h1>
   <div class="drop" data-act="pick" id="drop" role="button" tabindex="0"><div class="th">${ic('image-up',30)}</div><div class="grow"><h3>Add a product photo</h3><div class="s">Drop it here or tap to browse</div></div><div class="ib o">${ic('arrow-up',20,2.4)}</div></div>
   <form class="linkin" id="linkform" novalidate><span>${ic('link',18)}</span><input id="imglink" type="url" inputmode="url" autocomplete="off" placeholder="Paste an image link" aria-label="Image link"><button class="ib s o" aria-label="Search with this link">${ic('arrow-right',18,2.4)}</button></form>
-  <div class="r wrap mk"><span class="s">Searches</span>${PLATS.map(x=>pill(x)).join('')}</div></div>
+  <div class="r wrap mk"><span class="s">Searches</span>${PLATS.filter(x=>x!=='Global Sources').map(x=>pill(x)).join('')}</div></div>
  <div class="im scene" style="${bg('hero')}"><span></span><div class="bar gd"><div><h3>Try it with a sample</h3><span style="font-size:13px;opacity:.8">Runs a real search</span></div><button class="ib o" data-sample="bag" aria-label="Run a sample search">${ic('play',18)}</button></div></div>
  ${homeCards()}
  ${samples()}
@@ -113,12 +113,14 @@ const card=({s,all},i,r)=>{const has=k=>all.some(x=>x.key===k),low=s.key===r.che
  <div class="r tags">${checkPill(s)}${dropPill(s)}${typePill(s)}${pill(moqText(s),'g')}${s.other_colour?pill('Other colour shown','g'):''}${more?`<button class="pill p" data-sup="${esc(s.key)}" data-more="1">+${more} more ${more===1?'listing':'listings'}</button>`:''}${r.compared&&shown(s)?cmpPill(s):''}</div>
  <div class="price" style="margin-top:auto;padding-top:4px">${price(s)}</div>
  <div class="r acts"><button class="btn sm grow" data-sup="${esc(s.key)}">View supplier</button><button class="ib o" style="width:46px;height:46px" data-msg="${esc(s.key)}" aria-label="Message">${ic('message-circle',18)}</button></div></div></div>`};
-const pass=(s,f)=>f==='maker'?s.supplier_type==='manufacturer':s[f]===true;
+/* Someone who sells one or two pieces can supply single customer orders, also when the listing does not say dropshipping. */
+const single=s=>s.dropshipping===true||(s.moq!=null&&s.moq<=2);
+const pass=(s,f)=>f==='dropshipping'?single(s):f==='maker'?s.supplier_type==='manufacturer':s[f]===true;
 /* Missing prices and MOQs sort last, and so do token prices. */
 const SORT={price:(a,b)=>up(realPrice(a),realPrice(b)),moq:(a,b)=>up(a.moq,b.moq),match:()=>0};
 const up=(a,b)=>a===b||(a==null&&b==null)?0:a==null?1:b==null?-1:a-b;
 const filtered=()=>S.res.results.filter(s=>(S.plat==='All'||s.marketplace===S.plat)&&(S.cat==='All'||s.category===S.cat)&&[...S.flags].every(f=>pass(s,f)));
-const inOrder=l=>l.sort(({s:a},{s:b})=>(S.dropFirst?(b.dropshipping===true)-(a.dropshipping===true):0)||SORT[S.sort](a,b)||(b.match_score??0)-(a.match_score??0));
+const inOrder=l=>l.sort(({s:a},{s:b})=>(S.dropFirst?single(b)-single(a):0)||SORT[S.sort](a,b)||(b.match_score??0)-(a.match_score??0));
 /* What went wrong at a marketplace, by name. Nothing is said about marketplaces that answered. */
 function sourceNotes(r){const l=r.sources||[];return [...new Set(l.filter(x=>!x.ok).map(x=>x.marketplace))].map(m=>{const bad=l.find(x=>x.marketplace===m&&!x.ok),good=l.find(x=>x.marketplace===m&&x.ok);
  return !good?`${bad.reason||m+' could not be searched'}. Its suppliers are missing from these results.`:good.method==='photo'?`The main ${m} photo source did not answer, so the backup source was used.`:`The ${m} photo search did not answer, so ${m} was searched by keywords.`})}

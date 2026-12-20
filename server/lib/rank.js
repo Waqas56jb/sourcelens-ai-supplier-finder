@@ -36,13 +36,13 @@ export function isCandidate(supplier, search) {
 }
 
 /**
- * Removes double listings and everything that cannot be the product. Photo hits come first, in the order
- * the marketplaces returned them and taking turns, so the visual check starts with the likeliest ones.
+ * Removes double listings and everything that cannot be the product. The marketplaces take turns, each in its own
+ * order, so the visual check starts with the likeliest ones and no marketplace is left out of it.
  */
 export function candidates(list, search) {
   const place = new Map(), seen = new Set(), merged = []
   const ordered = list.map((s) => { const k = `${s._via} ${s.marketplace}`, i = place.get(k) || 0; place.set(k, i + 1); return { s, i } })
-    .sort((a, b) => (b.s._via === 'image') - (a.s._via === 'image') || a.i - b.i).map((x) => x.s)
+    .sort((a, b) => a.i - b.i || (b.s._via === 'image') - (a.s._via === 'image')).map((x) => x.s)
   for (const s of ordered) {
     const same = squash(`${s.marketplace} ${s.supplier_name || ''} ${s.product_title} ${s.price_min}`)
     if (seen.has(s.key) || seen.has(same)) continue

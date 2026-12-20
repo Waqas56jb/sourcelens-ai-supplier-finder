@@ -23,7 +23,9 @@ export function searchLinks({ keywords_en: en, keywords_zh: zh }) {
   return [
     { marketplace: '1688', url: `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeGbk(zh || en || '')}`, keywords: zh || en },
     { marketplace: 'Alibaba', url: `https://www.alibaba.com/trade/search?SearchText=${q}`, keywords: en || zh },
+    { marketplace: 'AliExpress', url: `https://www.aliexpress.com/wholesale?SearchText=${q}`, keywords: en || zh },
     { marketplace: 'Made-in-China', url: `https://www.made-in-china.com/products-search/hot-china-products/${encodeURIComponent(slug)}.html`, keywords: en || zh },
+    { marketplace: 'DHgate', url: `https://www.dhgate.com/wholesale/search.do?searchkey=${q}`, keywords: en || zh },
     { marketplace: 'Global Sources', url: `https://www.globalsources.com/searchList/products?keyWord=${q}&pageNum=1`, keywords: en || zh },
   ]
 }

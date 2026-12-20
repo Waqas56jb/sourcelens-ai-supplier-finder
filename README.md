@@ -75,11 +75,12 @@ npm run dev                   # serves the pages and /api together
 | `VISION_MODEL` | `gpt-5.4-mini` / `gemini-3.1-flash-lite` | Reads the photo, finds the product in it, translates messages |
 | `SCAN_MODEL` | `gpt-6-luna` / `gemini-3.1-flash-lite` | First look at all listing photos, and English titles for 1688 |
 | `JUDGE_MODEL` | `gpt-6.1-terra` / `gemini-3.1-flash-lite` | Strict comparison of the closest listings |
-| `MAX_PHOTOS_COMPARED` | `100` | Listing photos compared per search, up to 150 |
+| `MAX_PHOTOS_COMPARED` | `150` | Listing photos compared per search, up to 200 |
 | `MAX_STRICT_CHECKS` | `10` | Listings checked by the strict model, up to 40. The main part of the AI cost |
 | `GEMINI_API_KEY` | | Only with `VISION_PROVIDER=gemini` |
 | `APIFY_TOKEN` | | Marketplace data. Without it, results are direct search links |
-| `DATA_PROVIDERS` | `apify-1688,apify-1688-alt,apify-alibaba,apify-made-in-china` | Active sources, in order of preference |
+| `SHIP_TO` | `FR` | Country for AliExpress prices and availability |
+| `DATA_PROVIDERS` | `apify-1688,apify-1688-alt,apify-alibaba,apify-aliexpress,apify-made-in-china,apify-dhgate` | Active sources, in order of preference |
 | `MAX_IMAGE_RESULTS` | `60` | Listings per photo search, up to 60 |
 | `MAX_KEYWORD_RESULTS` | `10` | Listings per keyword search, up to 60 |
 | `MAX_RUN_COST_USD` | `0.03` | Hard ceiling for one marketplace run |
@@ -103,12 +104,14 @@ Daily counters reset at 00:00 UTC. Searches, AI calls, marketplace calls and the
 | `apify-1688-alt` (backup) | [blueskyscraper/1688-image-search-scraper](https://apify.com/blueskyscraper/1688-image-search-scraper) | Photo | $0.0005 per result |
 | `apify-alibaba` | [piotrv1001/alibaba-image-search-scraper](https://apify.com/piotrv1001/alibaba-image-search-scraper) | Photo | $0.02 per photo |
 | | [blueskyscraper/alibaba-products-scraper](https://apify.com/blueskyscraper/alibaba-products-scraper) | English keywords, only when the photo search fails | $0.0012 per result |
+| `apify-aliexpress` | [piotrv1001/aliexpress-image-search-scraper](https://apify.com/piotrv1001/aliexpress-image-search-scraper) | Photo, single pieces | $0.02 per photo |
 | `apify-made-in-china` | [automation-lab/made-in-china-scraper](https://apify.com/automation-lab/made-in-china-scraper) | English keywords | $0.001 per run + $0.0009 per result |
+| `apify-dhgate` | [automation-lab/dhgate-product-supplier-scraper](https://apify.com/automation-lab/dhgate-product-supplier-scraper) | English keywords | $0.005 per run + $0.0002 per result |
 | `apify-global-sources` (off) | [lentic_clockss/globalsources-scraper](https://apify.com/lentic_clockss/globalsources-scraper) | English keywords, with phone and email | $0.005 per run + $0.003 per result |
 
 A backup starts when the source before it fails, finds nothing or takes longer than 25 seconds. Keyword hits are kept only when their photo passes the visual check.
 
-**Swap a source** by editing `DATA_PROVIDERS` and redeploying. For example, `apify-1688-alt,apify-1688,apify-alibaba` prefers the other 1688 tool and drops Made-in-China.
+**Swap a source** by editing `DATA_PROVIDERS` and redeploying. For example, `apify-1688-alt,apify-1688,apify-alibaba` prefers the other 1688 tool and drops AliExpress, Made-in-China and DHgate.
 
 **Add a source** by writing one file in `server/providers/` that exports `name`, `marketplace`, `lang`, `ready()` and `searchByImage()` and/or `searchByKeyword()`, then listing it in `server/providers/index.js`. Any of the existing files is a template.
 
@@ -123,7 +126,7 @@ To check the settings, open the round account button at the top and press **Send
 ## How listings are compared
 
 1. The product is cut out of your photo, unless you cropped it yourself.
-2. A cheap model looks at up to 100 listing photos and scores each one.
+2. A cheap model looks at up to 150 listing photos and scores each one. The marketplaces take turns, so none is left out.
 3. The closest 36 are compared one to one, together with the listing title.
 4. A stronger model repeats that for the best 10 and has the last word.
 
@@ -131,22 +134,22 @@ The app, not the model, turns the answers into "same product", "very similar" or
 
 ## Cost per search
 
-Average of five real searches on 20 December 2026 (26 to 57 seconds each):
+Average of four real searches on 20 December 2026 (41 to 75 seconds each):
 
 | Part | Cost |
 |---|---|
-| Apify: marketplace photo searches, keywords and up to eight opened 1688 listings | $0.035 |
+| Apify: marketplace photo searches, keywords and up to eight opened 1688 listings | $0.066 |
 | OpenAI: reading the photo | $0.002 |
 | OpenAI: visual check and English titles | $0.021 |
-| **Total** | **about $0.058** |
+| **Total** | **about $0.089** |
 
 | Searches a day | Apify a month | OpenAI a month |
 |---|---|---|
-| 20 | $21 | $14 |
-| 50 | $52 | $36 |
-| 100 | $104 | $71 |
+| 20 | $40 | $14 |
+| 50 | $99 | $35 |
+| 100 | $198 | $69 |
 
-Apify's free plan includes $5 of credit a month, or roughly 140 searches. It also runs at most five jobs at once, so searches made at the same time wait for each other. A photo searched again within 7 days costs nothing. To spend less on AI, lower `MAX_STRICT_CHECKS`.
+Apify's free plan includes $5 of credit a month, or roughly 75 searches. It also runs at most five jobs at once, so searches made at the same time wait for each other. A photo searched again within 7 days costs nothing. To spend less on data, remove `apify-aliexpress` or `apify-alibaba` ($0.02 a search each). To spend less on AI, lower `MAX_STRICT_CHECKS`.
 
 ## Known limits
 
@@ -156,6 +159,7 @@ Apify's free plan includes $5 of credit a month, or roughly 140 searches. It als
 - **1688 asks foreign visitors to sign in.** In testing, all 1688 listing links opened a login or a slider puzzle, and the Google Translate version did the same. A free 1688 account gets past it. The app therefore shows photos, price steps, MOQ, supplier, location and years itself, with English titles.
 - **1688 gives the MOQ only on the listing page.** The app opens up to eight same-product listings by itself after a search; others when you open them or press **Load 1688 MOQs** ($0.002 each).
 - **Some listed prices are placeholders.** A price under 5% of the typical one is marked "Check price" and never counted as the lowest.
+- **AliExpress listings have no shop name.** Its source does not give one, so they appear as "AliExpress seller". Their price is for one piece.
 - **Some fields are estimates.** The match score comes from the visual check. Supplier type, dropshipping and private label are read from the listing's own words and stay empty when unclear.
 - **Third-party sources can change or stop.** When a source fails, the backup for that marketplace is used, and the page names what failed. When all fail, the page shows direct search links, and the search is not counted.
 - **You are responsible for following each marketplace's terms.**

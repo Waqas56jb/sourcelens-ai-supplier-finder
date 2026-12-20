@@ -30,12 +30,14 @@ export function settings() {
     visionKeyName,
     visionKey: text(visionKeyName),
     apifyToken: text('APIFY_TOKEN'),
-    dataProviders: text('DATA_PROVIDERS', 'apify-1688,apify-1688-alt,apify-alibaba,apify-made-in-china').split(',').map((s) => s.trim()).filter(Boolean),
+    dataProviders: text('DATA_PROVIDERS', 'apify-1688,apify-1688-alt,apify-alibaba,apify-aliexpress,apify-made-in-china,apify-dhgate').split(',').map((s) => s.trim()).filter(Boolean),
     maxImageResults: Math.max(1, Math.min(60, number('MAX_IMAGE_RESULTS', 60))),
     maxKeywordResults: Math.max(1, Math.min(60, number('MAX_KEYWORD_RESULTS', 10))),
+    // Country for AliExpress prices and availability, two letters.
+    shipTo: text('SHIP_TO', 'FR').toUpperCase(),
     maxRunCostUsd: number('MAX_RUN_COST_USD', 0.03),
     // Listing photos compared with the buyer's photo, and how many of the closest get the strict check.
-    maxScan: Math.min(150, number('MAX_PHOTOS_COMPARED', 100)),
+    maxScan: Math.min(200, number('MAX_PHOTOS_COMPARED', 150)),
     maxJudge: Math.min(40, number('MAX_STRICT_CHECKS', 10)),
     // Daily limits. 0 means unlimited.
     maxSearches: number('MAX_SEARCHES_PER_DAY', 0),

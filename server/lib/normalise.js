@@ -25,7 +25,7 @@ const email = (v) => { const s = clean(v, 200); return s && /^[^\s@<>"',;?&]+@[^
 const phone = (v) => { const s = clean(v, 40); return s && /^[+()\d\s./-]{6,}$/.test(s) ? s : null }
 
 /** USD value of a price, or null for a currency without a configured rate. */
-const toUsd = (n, currency, s) => (n === null ? null : currency === 'USD' ? n : currency === 'CNY' ? n * s.cnyUsd : null)
+const toUsd = (n, currency, s) => (n === null ? null : currency === 'USD' ? n : currency === 'CNY' ? n * s.cnyUsd : currency === 'EUR' ? n / s.usdEur : null)
 
 /** Everything about price: original currency, USD and EUR, and quantity tiers. */
 function priceFields(raw) {

@@ -1,11 +1,12 @@
 import { must } from './db.js'
+import { activeProviders } from '../providers/index.js'
 
 const DAYS = 7
 /** Goes up when searches start to store something older ones do not have. */
 export const VERSION = 2
 
-/** A search in which one marketplace could not be searched at all is worth running again. */
-const complete = (sources = []) => sources.every((x) => x.ok || sources.some((y) => y.ok && y.marketplace === x.marketplace))
+/** A search that missed one of today's marketplaces, or could not search it, is worth running again. */
+const complete = (sources = []) => activeProviders().every((p) => sources.some((x) => x.ok && x.marketplace === p.marketplace))
 
 /**
  * Looks for earlier searches with the same photo in the last 7 days.
