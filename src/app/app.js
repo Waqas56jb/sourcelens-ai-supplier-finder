@@ -17,9 +17,10 @@ document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e
    saved    Map of supplier key -> saved row {id, supplier, note}
    cmp      suppliers picked for the comparison
    opening  1688 listings whose details are being loaded, tried: those already asked for
+   moqList  the list in the China tab: 'small' (MOQ 1–2 or dropshipping), 'large' (higher or unknown MOQ) or 'all'
    region   the results tab: 'china' (marketplaces), 'europe' (European manufacturers) or 'web' (suppliers on the wider web) */
 const fresh=()=>({view:'home',res:null,latest:null,searches:[],saved:new Map(),msgs:[],email:'',test:null,sup:new Map(),usage:null,loading:true,err:null,retry:null,
- plat:'All',region:'china',flags:new Set(),cat:'All',dropFirst:false,sort:'first',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),chat:null,text:'',lang:'en',busy:false,open:null});
+ plat:'All',region:'china',moqList:'small',flags:new Set(),cat:'All',dropFirst:false,sort:'first',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),chat:null,text:'',lang:'en',busy:false,open:null});
 let S=fresh();
 const FLAGS=[['moq1','MOQ 1','user'],['dropshipping','Dropshipping or MOQ 1–2','truck'],['small_orders','Small orders','package'],['private_label','Private label','sparkles'],['direct_shipping','Direct shipping','map-pin'],['verified','Verified','badge-check'],['maker','Factories only','factory']];
 const PLATS=['1688','Alibaba','AliExpress','Made-in-China','DHgate','Global Sources'];
@@ -138,7 +139,8 @@ const pass=(s,f)=>f==='moq1'?s.moq===1:f==='dropshipping'?single(s):f==='maker'?
 /* Missing prices and MOQs sort last, and so do token prices. 'first' is the default: MOQ 1, then dropshipping, then small orders. */
 const SORT={first:byOrder,price:(a,b)=>up(realPrice(a),realPrice(b)),moq:(a,b)=>up(a.moq,b.moq),match:()=>0};
 const up=(a,b)=>a===b||(a==null&&b==null)?0:a==null?1:b==null?-1:a-b;
-const filtered=()=>S.res.results.filter(s=>(S.plat==='All'||s.marketplace===S.plat)&&(S.cat==='All'||s.category===S.cat)&&[...S.flags].every(f=>pass(s,f)));
+const inList=s=>S.moqList==='all'||(S.moqList==='small')===single(s);
+const filtered=()=>S.res.results.filter(s=>inList(s)&&(S.plat==='All'||s.marketplace===S.plat)&&(S.cat==='All'||s.category===S.cat)&&[...S.flags].every(f=>pass(s,f)));
 const inOrder=l=>l.sort(({s:a},{s:b})=>(S.dropFirst?single(b)-single(a):0)||SORT[S.sort](a,b)||(b.match_score??0)-(a.match_score??0));
 /* What went wrong at a marketplace, by name. Nothing is said about marketplaces that answered. */
 function sourceNotes(r){const l=r.sources||[];return [...new Set(l.filter(x=>!x.ok).map(x=>x.marketplace))].map(m=>{const bad=l.find(x=>x.marketplace===m&&!x.ok),good=l.find(x=>x.marketplace===m&&x.ok);
@@ -156,6 +158,11 @@ function groups(r){const l=filtered(),none=`<div class="card" style="text-align:
  return `${same.length?head('Same product',count(same.length),load+cmpBtn())+grid(same):''}
  ${near.length?head('Very similar',near.length,same.length?'':load+cmpBtn())+grid(near):''}
  ${rest.length?`<button class="btn w more" data-act="less" aria-expanded="${S.less}">${S.less?'Hide':'Show'} ${rest.length} less similar ${rest.length===1?'result':'results'}${ic('chevron-down',18)}</button>${S.less?grid(rest):''}`:''}`}
+/* Two lists, as buyers use them: suppliers for single customer orders, and the best ones for larger quantities.
+   A listing whose MOQ is not known yet stays in the second list until its page is opened. */
+function moqLists(r){const base=r.compared?r.results.filter(shown):r.results,n=f=>cards(base.filter(f)).length,small=n(single),large=n(s=>!single(s));
+ return `<div class="seg mq" role="tablist" aria-label="Order size">${[['small','MOQ 1–2 & dropshipping',small,'user'],['large','Higher MOQ',large,'package'],['all','All suppliers',small+large,'layout-grid']].map(([k,t,c,i])=>`<button role="tab" class="${S.moqList===k?'on':''}" data-moqlist="${k}" aria-selected="${S.moqList===k}">${ic(i,16)}<span>${t}</span><b>${c}</b></button>`).join('')}</div>
+ ${S.moqList==='large'?'<p class="s mqn">The best suppliers for larger quantities: same product first, then factories, then the lowest price. A listing whose MOQ is not listed yet is here too until its page is opened.</p>':S.moqList==='small'?'<p class="s mqn">Suppliers that sell 1 or 2 pieces, or offer dropshipping: for single customer orders.</p>':''}`}
 /* The shop page a photo came from, with the shop's price to compare with. */
 const sourceCard=x=>x&&link(x.url)?`<a class="li src" href="${link(x.url)}" target="_blank" rel="noopener noreferrer"><div class="th o">${ic('external-link',18)}</div><div class="grow"><small>${x.price!=null?'Shop price on':'From'} ${esc(x.site)}</small><b class="el">${x.price!=null?money(x.price,x.currency||''):esc(x.title||x.site)}</b></div></a>`:'';
 /* Companies with evidence that they may make the product. The server gives the reasons, and never says it is certain. */
@@ -220,6 +227,7 @@ V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div cl
   ${!r.notice&&notes.length?note('triangle-alert',notes.map(esc).join(' '),q.image_url?again:''):''}
   ${r.compared&&n&&!r.counts.same?note('scan-search',r.counts.similar?'<b>No identical product found. These are the closest alternatives.</b> A tighter crop can help when the photo shows more than the product.':'<b>No identical product found.</b> Nothing very similar came back either. Try a tighter crop or a clearer photo.',q.image_url?`<button class="btn sm" data-act="recrop">${ic('crop',16)}Adjust crop</button>`:''):''}
   ${leadCard(r)}
+  ${n?moqLists(r):''}
   ${n?`<div class="filters">${['All',...PLATS.filter(p=>r.results.some(s=>s.marketplace===p))].map(x=>`<button class="pill ${S.plat===x?'sel':''}" data-plat="${x}" aria-pressed="${S.plat===x}">${x}</button>`).join('')}
    ${FLAGS.map(([f,t,i])=>`<button class="pill ${S.flags.has(f)?'sel':''}" data-flag="${f}" aria-pressed="${S.flags.has(f)}">${ic(i,14)}${t}</button>`).join('')}
    <button class="pill ${S.dropFirst?'o':'p'}" data-act="dropfirst" aria-pressed="${S.dropFirst}">${ic('arrow-up',14,2.4)}Dropshipping first</button>
@@ -338,7 +346,7 @@ function closeSup(){$('#sheet').dataset.key='';document.documentElement.classLis
 /* ---------------- search flow ---------------- */
 /* Which listings are opened by themselves: the factory leads, then factories with the closest designs. One per company. */
 const toOpen=r=>[...new Set([...(r.leads||[]).map(x=>x.key),...cards(r.results.filter(shown)).map(x=>x.s).sort((a,b)=>RANK[a.match]-RANK[b.match]||isMaker(b)-isMaker(a)||byOrder(a,b)).map(s=>s.key)])];
-function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.region='china';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
+function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.region='china';S.moqList=(r.compared?r.results.filter(shown):r.results).some(single)?'small':'all';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
 /* The four steps follow the server: each one completes when that stage has really finished. */
 const STAGES=['read','detect','search','compare'],STEPS=['Reading the photo','Detecting the product','Searching marketplaces','Comparing with your photo'];
 /* input is a photo (Blob) or { link } to a picture. cropped: the person already cut it down to the product. */
@@ -407,7 +415,7 @@ $('#file').onchange=e=>{readFile(e.target.files[0]);e.target.value=''};
 document.addEventListener('error',e=>{if(e.target.classList?.contains('pi'))e.target.remove()},true);
 document.addEventListener('change',async e=>{const row=S.saved.get(e.target.dataset?.note);if(!row?.id)return;
  try{row.note=(await api.note(row.id,e.target.value)).note;toast('Note saved')}catch(x){oops(x)}});
-document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-act],[data-sample],[data-save],[data-msg],[data-sup],[data-plat],[data-flag],[data-cat],[data-hist],[data-chat],[data-tpl],[data-send],[data-mail],[data-copy],[data-cmp],[data-pic],[data-region],#back,#bell,#veil');if(!t)return;const d=t.dataset;
+document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-act],[data-sample],[data-save],[data-msg],[data-sup],[data-plat],[data-flag],[data-cat],[data-hist],[data-chat],[data-tpl],[data-send],[data-mail],[data-copy],[data-cmp],[data-pic],[data-region],[data-moqlist],#back,#bell,#veil');if(!t)return;const d=t.dataset;
  if(t.id==='veil')return closeSup();if(t.id==='bell')return go('messages');
  if(t.id==='back'){if(S.view==='messages'&&S.chat&&innerWidth<=980){S.chat=null;return render()}return go(S.view==='compare'?'results':'home')}
  if(d.save)return toggleSave(d.save);if(d.cmp)return toggleCmp(d.cmp);
@@ -421,9 +429,10 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-
  if(d.act==='compare')return openCompare();if(d.act==='less'){S.less=!S.less;return render(true)}
  if(d.act==='moq')return loadDetails(inOrder(cards(filtered().filter(shown))).sort((a,b)=>RANK[a.s.match]-RANK[b.s.match]).flatMap(x=>unopened(x.s)&&!S.tried.has(x.s.key)?[x.s.key]:[]).slice(0,8));
 if(d.act==='dropfirst'){S.dropFirst=!S.dropFirst;return render()}
- if(d.act==='clear'){S.flags.clear();S.plat='All';S.cat='All';return render()}if(d.act==='lang'){S.lang=S.lang==='en'?'zh':'en';return render()}
+ if(d.act==='clear'){S.flags.clear();S.plat='All';S.cat='All';S.moqList='all';return render()}if(d.act==='lang'){S.lang=S.lang==='en'?'zh':'en';return render()}
  if(d.sample)return runSample(d.sample);if(d.hist)return openHistory(d.hist);
  if(d.region){S.region=d.region;return render(true)}
+ if(d.moqlist){S.moqList=d.moqlist;return render(true)}
  if(d.plat){S.plat=d.plat;return render()}if(d.cat){S.cat=d.cat;return render()}if(d.flag){S.flags.has(d.flag)?S.flags.delete(d.flag):S.flags.add(d.flag);return render()}
  if(d.chat){if(S.chat!==d.chat)S.text='';S.chat=d.chat;if(S.view!=='messages'){S.fromMsg=true;return go('messages')}return render()}
  if(d.tpl)return draft(d.tpl);if(d.send)return sendVia(d.send);

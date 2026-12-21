@@ -283,3 +283,7 @@ main{max-width:1560px;width:100%}
 .seg{grid-template-columns:repeat(3,1fr)}
 .seg i{font-style:normal}.seg i.sh{display:none}
 @media (max-width:1180px){.seg i.lg{display:none}.seg i.sh{display:inline}}
+/* MOQ lists inside the China tab */
+.seg.mq{background:transparent;padding:0;gap:8px}.seg.mq button{background:#fff;height:46px;font-size:14px}.seg.mq button.on{background:var(--or);color:#fff}.seg.mq button.on b{background:#fff;color:var(--or)}
+.s.mqn{margin:-4px 6px 0}
+@media (max-width:560px){.seg.mq{grid-template-columns:1fr 1fr}.seg.mq button:last-child{grid-column:1/-1}.seg.mq button{font-size:12.5px;padding:0 8px}}
