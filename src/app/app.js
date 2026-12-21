@@ -6,7 +6,7 @@ import {api,start,login,logout} from './api.js'
 import {redraw,cropFrame} from './crop.js'
 import {byOrder} from '../shared/order.js'
 import {isMaker,roleOf} from '../shared/role.js'
-import {landed} from '../shared/landed.js'
+import {landed,BULKY} from '../shared/landed.js'
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e.dataset.s||20));
@@ -49,11 +49,13 @@ const moqText=s=>moq(s)?'MOQ '+moq(s):S.opening.has(s.key)?'Loading MOQ':unopene
 /* Estimated price of one piece delivered to the buyer's country (src/shared/landed.js). Only the price and the China
    shipping come from the seller, so it is always called an estimate. */
 const rules=()=>S.res?.shipping||S.latest?.shipping;
-const deliv=s=>landed(s,{category:s.searched_for?.category||s.category,attributes:{weight_kg:s.searched_for?.weight_kg}},rules());
+/* The searched product's category decides how it travels; a listing's own category is only the fallback. */
+const catOf=s=>s.searched_for?.category||S.res?.search?.category||s.category;
+const deliv=s=>landed(s,{category:catOf(s),attributes:{weight_kg:s.searched_for?.weight_kg}},rules());
 const toEur=n=>rules()?.usd_eur?` <small>≈ €${num(n*rules().usd_eur)}</small>`:'';
 const where=()=>countryOf(rules()?.country||'FR');
 const delivLine=s=>{const l=deliv(s);return l?`<div class="s dl">${ic('truck',14)}≈ ${money(l.total)} delivered to ${esc(where())}</div>`:''};
-function delivCard(s,busy){const l=deliv(s),r=rules();if(!l)return '';
+function delivCard(s,busy){const l=deliv(s),r=rules();if(!l)return r&&BULKY.has(catOf(s))?`<div class="card dv"><div class="r sp"><span class="lbl">Delivery to ${esc(where())}</span>${pill('Freight','g')}</div><p class="s">Large goods such as furniture, machines and vehicles travel by sea or road freight, priced per shipment, not as a parcel. Ask the supplier or a freight forwarder for a quote to your address.</p></div>`:'';
  const china=s.marketplace!=='1688'?'Seller ships from China directly':l.china_known?`<span>${money(l.china)} <small>from the listing</small></span>`:busy?'<span class="ns">Loading</span>':'<span class="ns">Not listed yet</span>';
  return `<div class="card dv"><div class="r sp"><span class="lbl">Delivered to ${esc(where())}, 1 piece</span>${pill('Estimate','g')}</div>
  <div class="tier"><span>Listed price</span>${money(l.product)}</div><div class="tier"><span>Shipping inside China</span>${china}</div><div class="tier"><span>Air parcel to ${esc(where())} <small>${l.kg} kg × ${money(r.rate_usd_kg)}/kg</small></span>${money(l.freight)}</div><div class="tier"><span>Import VAT ${Math.round(r.vat*100)}%</span>${money(l.vat)}</div>
@@ -153,11 +155,11 @@ const cmpBtn=()=>`<button class="btn o sm" data-act="compare">${ic('columns-3',1
 function groups(r){const l=filtered(),none=`<div class="card" style="text-align:center;padding:50px 20px"><h3>No suppliers with these filters</h3><button class="btn sm" data-act="clear" style="margin-top:16px">Clear filters</button></div>`,grid=c=>`<div class="grid">${c.map((x,i)=>card(x,i,r)).join('')}</div>`;
  if(!l.length)return none;
  if(!r.compared)return grid(inOrder(cards(l)));
- const c=inOrder(cards(l.filter(shown))),same=c.filter(x=>x.s.match==='same'),near=c.filter(x=>x.s.match==='similar'),rest=inOrder(cards(l.filter(s=>!shown(s))));
+ const c=inOrder(cards(l.filter(shown))),same=c.filter(x=>x.s.match==='same'),near=c.filter(x=>x.s.match==='similar'),rest=inOrder(cards(l.filter(s=>!shown(s)))),open=S.less||(!same.length&&!near.length);
  const load=l.some(s=>shown(s)&&unopened(s)&&!S.tried.has(s.key))?`<button class="btn sm w" data-act="moq" ${S.opening.size?'disabled':''}>${S.opening.size?'Loading from 1688':'Load 1688 MOQs'}</button>`:'';
  return `${same.length?head('Same product',count(same.length),load+cmpBtn())+grid(same):''}
  ${near.length?head('Very similar',near.length,same.length?'':load+cmpBtn())+grid(near):''}
- ${rest.length?`<button class="btn w more" data-act="less" aria-expanded="${S.less}">${S.less?'Hide':'Show'} ${rest.length} less similar ${rest.length===1?'result':'results'}${ic('chevron-down',18)}</button>${S.less?grid(rest):''}`:''}`}
+ ${rest.length&&!same.length&&!near.length&&!S.less?head('Less similar: same type of product, other designs',rest.length,cmpBtn())+grid(rest):rest.length?`<button class="btn w more" data-act="less" aria-expanded="${open}">${open?'Hide':'Show'} ${rest.length} less similar ${rest.length===1?'result':'results'}${ic('chevron-down',18)}</button>${open?grid(rest):''}`:''}`}
 /* Two lists, as buyers use them: suppliers for single customer orders, and the best ones for larger quantities.
    A listing whose MOQ is not known yet stays in the second list until its page is opened. */
 function moqLists(r){const base=r.compared?r.results.filter(shown):r.results,n=f=>cards(base.filter(f)).length,small=n(single),large=n(s=>!single(s));
@@ -225,7 +227,7 @@ V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div cl
    :`<b>${a.brand?esc(a.brand)+' branding was seen in this photo.':'This looks like a branded product.'}</b> Results are wholesalers, resellers or compatible products. Verify the seller before you buy.`}</p>${!r.counts.same&&maker?`<button class="btn sm" data-flag="private_label">${ic('sparkles',16)}${S.flags.has('private_label')?'Show all':'Show private label'}</button>`:''}</div>`:''}
   ${r.notice?note('scan-search',`<b>${esc(r.notice.message)}</b>`,r.notice.code==='empty'||!q.image_url?'':again):!r.compared&&n?note('scan-search','<b>These results were not compared with your photo.</b> They come from an earlier version of the search. Search again to see who sells the same product.',q.image_url?again:''):''}
   ${!r.notice&&notes.length?note('triangle-alert',notes.map(esc).join(' '),q.image_url?again:''):''}
-  ${r.compared&&n&&!r.counts.same?note('scan-search',r.counts.similar?'<b>No identical product found. These are the closest alternatives.</b> A tighter crop can help when the photo shows more than the product.':'<b>No identical product found.</b> Nothing very similar came back either. Try a tighter crop or a clearer photo.',q.image_url?`<button class="btn sm" data-act="recrop">${ic('crop',16)}Adjust crop</button>`:''):''}
+  ${r.compared&&n&&!r.counts.same?note('scan-search',r.counts.similar?'<b>No identical product found. These are the closest alternatives.</b> A tighter crop can help when the photo shows more than the product.':`<b>No identical product found.</b> Nothing very similar came back either.${r.results.some(s=>!shown(s))?' Below are the closest listings, mostly the same type of product in other designs: check each one before you contact the seller.':''} Try a tighter crop or a clearer photo.`,q.image_url?`<button class="btn sm" data-act="recrop">${ic('crop',16)}Adjust crop</button>`:''):''}
   ${leadCard(r)}
   ${n?moqLists(r):''}
   ${n?`<div class="filters">${['All',...PLATS.filter(p=>r.results.some(s=>s.marketplace===p))].map(x=>`<button class="pill ${S.plat===x?'sel':''}" data-plat="${x}" aria-pressed="${S.plat===x}">${x}</button>`).join('')}

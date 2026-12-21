@@ -1,5 +1,6 @@
 import { byOrder } from '../../src/shared/order.js'
 import { isMaker, roleOf } from '../../src/shared/role.js'
+import { BULKY } from '../../src/shared/landed.js'
 
 /** Accessory filter, duplicate removal, groups, default order and factory leads. */
 
@@ -35,8 +36,9 @@ export function isCandidate(supplier, search) {
   if (supplier._via === 'label') return usesLabel(supplier, a.brand)
   const byWords = supplier._via !== 'image'
   if (byWords && nouns.length && !any(title, nouns)) return false
-  // An accessory word that is also part of a product word ("phone case") is not an accessory here.
-  const accessories = [...AROUND, ...(byWords ? [...(a.accessory_en || []), ...(a.accessory_zh || [])] : [])].filter((w) => !nouns.some((n) => n.toLowerCase().includes(w.toLowerCase())))
+  // An accessory word that is also part of a product word ("phone case") is not an accessory here. A photo of a car,
+  // a sofa or a machine brings back mostly its parts, so for those the AI's accessory words also apply to photo hits.
+  const accessories = [...AROUND, ...(byWords || BULKY.has(search.category) ? [...(a.accessory_en || []), ...(a.accessory_zh || [])] : [])].filter((w) => !nouns.some((n) => n.toLowerCase().includes(w.toLowerCase())))
   if (any(title, accessories)) return false
   if (!['Fashion', 'Shoes'].includes(search.category)) return true
   const described = [search.product_name, search.keywords_en, search.keywords_zh, ...nouns, ...(a.features || []), ...(a.terms_zh || [])].join(' ').toLowerCase()
@@ -63,9 +65,9 @@ export function candidates(list, search) {
 
 /** Final list: same product first, then very similar, then the rest; MOQ 1 first inside each group (see order.js). */
 export function arrange(list) {
-  // A keyword hit has to pass the visual check. Photo hits and listings with the product's label that fail it
-  // are kept, but the app hides them.
-  const suppliers = list.filter((s) => s._via === 'image' || s._via === 'label' || s.match === 'same' || s.match === 'similar')
+  // A keyword hit has to pass the visual check. Photo hits, listings with the product's label and same-type hits for
+  // large goods (see searchMarketplaces) that fail it are kept, but shown as less similar.
+  const suppliers = list.filter((s) => ['image', 'label', 'type'].includes(s._via) || s.match === 'same' || s.match === 'similar')
     .map(({ _via, ...s }) => s)
   // Some sellers list a token price such as ¥0.10 and quote the real one in chat. Those stay in the
   // list but are marked, and never count as the lowest price.

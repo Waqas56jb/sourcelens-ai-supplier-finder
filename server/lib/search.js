@@ -12,6 +12,7 @@ import { searchLinks } from './links.js'
 import { activeProviders } from '../providers/index.js'
 import { europeCost, europeFactories, europeReady } from '../providers/apify-europages.js'
 import { findOnWeb } from './websearch.js'
+import { BULKY } from '../../src/shared/landed.js'
 
 /** A photo source that has not answered after this time gets help from the next one for that marketplace. */
 const SLOW = 25000
@@ -91,7 +92,9 @@ function photoSearch(sources, run) {
 
 /**
  * Photo search is the core. Keywords only add candidates on marketplaces without a photo search,
- * or stand in when every photo source of a marketplace failed.
+ * or stand in when every photo source of a marketplace failed. For furniture, vehicles and machines a photo search
+ * mostly finds parts and other goods, and buyers look for makers of the same type, so keywords always run for them
+ * and their hits are kept as "same type" (_via 'type') even when the design differs.
  */
 async function searchMarketplaces(db, providers, imageUrl, product, spent) {
   const run = (method, input) => (p) => call(db, p, method, input(p), product, spent)
@@ -100,9 +103,10 @@ async function searchMarketplaces(db, providers, imageUrl, product, spent) {
     const sources = providers.filter((p) => p.marketplace === marketplace), words = sources.find((p) => p.searchByKeyword)
     const photo = await photoSearch(sources.filter((p) => p.searchByImage), byPhoto)
     const out_of_credit = photo.reports.some((r) => r.code === 'no_credit')
-    if (photo.found.length || !words || out_of_credit) return photo
+    const bulky = BULKY.has(product.category)
+    if ((photo.found.length && !bulky) || !words || out_of_credit) return photo
     const { report, found } = await byKeyword(words)
-    return { found, reports: [...photo.reports, report] }
+    return { found: [...photo.found, ...(bulky ? found.map((x) => ({ ...x, _via: 'type' })) : found)], reports: [...photo.reports, report] }
   }))
   return { found: outcomes.flatMap((o) => o.found), reports: outcomes.flatMap((o) => o.reports) }
 }
