@@ -63,11 +63,27 @@ export function candidates(list, search) {
   return { kept, unrelated: merged.length - kept.length }
 }
 
+// Things that sit on, in or next to large goods and come back from their photo search: cushions and rugs around a sofa, mats in a car.
+const PROPS = ['throw pillow', 'pillow', 'pillowcase', 'pillow cover', 'cushion cover', 'slipcover', 'sofa cover', 'sofa pad', 'seat cover', 'protector', 'floor mat', 'car mat',
+  'blanket', 'rug', 'carpet', 'lamp', 'curtain',
+  '抱枕', '靠垫', '靠枕', '枕套', '沙发垫', '沙发套', '沙发巾', '座套', '脚垫', '地毯', '毯', '地垫', '灯', '窗帘']
+
+/**
+ * For furniture, vehicles and machines the less similar listings are only worth showing when they are the same kind
+ * of product: the title names it and is not about something placed on it. Listings the photo check found to be the same
+ * or very similar always stay, whatever their title says.
+ */
+const sameKind = (supplier, search) => {
+  if (!BULKY.has(search?.category) || ['same', 'similar'].includes(supplier.match)) return true
+  const title = tidy(supplier.product_title || ''), nouns = [...(search.attributes?.nouns_en || []), ...(search.attributes?.nouns_zh || [])]
+  return (!nouns.length || any(title, nouns)) && !any(title, PROPS.filter((w) => !nouns.some((n) => n.toLowerCase().includes(w))))
+}
+
 /** Final list: same product first, then very similar, then the rest; MOQ 1 first inside each group (see order.js). */
-export function arrange(list) {
+export function arrange(list, search = null) {
   // A keyword hit has to pass the visual check. Photo hits, listings with the product's label and same-type hits for
   // large goods (see searchMarketplaces) that fail it are kept, but shown as less similar.
-  const suppliers = list.filter((s) => ['image', 'label', 'type'].includes(s._via) || s.match === 'same' || s.match === 'similar')
+  const suppliers = list.filter((s) => (['image', 'label', 'type'].includes(s._via) || s.match === 'same' || s.match === 'similar') && sameKind(s, search))
     .map(({ _via, ...s }) => s)
   // Some sellers list a token price such as ¥0.10 and quote the real one in chat. Those stay in the
   // list but are marked, and never count as the lowest price.

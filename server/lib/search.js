@@ -238,7 +238,7 @@ export async function runSearch(request, { db, user, main }, emit) {
     if (check.calls) await useBudget(db, 'vision_calls', check.calls)
     if (kept.length && !check.checked) notice = check.no_credit ? 'ai_credit' : 'unchecked'
     // Without any comparison the listings are shown as they came, marked as not compared.
-    const suppliers = arrange(check.checked ? kept : kept.map((x) => ({ ...x, _via: 'image' })))
+    const suppliers = arrange(check.checked ? kept : kept.map((x) => ({ ...x, _via: 'image' })), product)
     const marks = highlights(suppliers)
     if (!suppliers.length && !notice) notice = 'empty'
 
