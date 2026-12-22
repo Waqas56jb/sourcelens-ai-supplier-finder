@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { AppError } from './http.js'
 import { settings } from './env.js'
 import { smtpReady } from './mail.js'
+import { dataCredit } from '../providers/apify.js'
 
 const BUCKET = 'sourcelens_uploads'
 const SIGNED_FOR = 60 * 60 * 6 // photo links last six hours
@@ -24,10 +25,14 @@ export const addCost = async (db, { ai = 0, data = 0 }) => {
   if (ai > 0 || data > 0) must(await db.rpc('sourcelens_spend', { p_ai: ai, p_data: data }))
 }
 
-/** Today's counters (UTC day). The main owner also gets the estimated cost of today and this month. */
+/**
+ * Today's counters (UTC day), and the Apify credit of this month so the app can warn before a search fails.
+ * The main owner also gets the estimated cost of today and this month.
+ */
 export async function usageToday(db, main = false) {
   const s = settings()
   const date = new Date().toISOString().slice(0, 10)
+  const credit = dataCredit()
   const rows = must(await db.from('sourcelens_usage').select('*').gte('date', date.slice(0, 8) + '01'))
   const row = rows.find((r) => r.date === date) || {}
   const cost = (list) => {
@@ -37,7 +42,7 @@ export async function usageToday(db, main = false) {
   return {
     date, used: row.searches || 0, limit: s.maxSearches || null,
     vision_calls: row.vision_calls || 0, provider_calls: row.provider_calls || 0, text_calls: row.text_calls || 0,
-    emails: { used: row.emails || 0, limit: s.maxEmails || null, ready: smtpReady(s) },
+    emails: { used: row.emails || 0, limit: s.maxEmails || null, ready: smtpReady(s) }, data_credit: await credit,
     ...(main && { costs: { today: cost(row.date ? [row] : []), month: cost(rows) } }),
   }
 }
