@@ -30,12 +30,13 @@ export function sellingTerms(text) {
 }
 
 // Order matters: "phone case" must win over "electronics", "headphones" over "phone", and a "motorcycle jacket",
-// "toy car" or "motorcycle boots" stays clothing, a toy or shoes, so vehicles come after them.
+// "toy car" or "motorcycle boots" stays clothing, a toy or shoes, so vehicles come after them; a "bean bag sofa" is furniture.
 const CATEGORY_WORDS = [
   ['Wigs and hair', /\bwigs?\b|假发|hair extension|发套/i],
   ['Phone accessories', /phone (?:case|cover|holder|stand)|screen protector|手机壳|手机套|钢化膜|手机支架/i],
   ['Electronics', /headphone|earphone|earbud|speaker|charger|bluetooth|\bled\b|耳机|音箱|充电|蓝牙|数码/i],
   ['Machines and equipment', /\bmachine(?:s|ry)?\b(?![\s-]*wash)|\bequipment\b|售货机|贩卖机|机器|机械|设备/i],
+  ['Furniture', /\bsofas?\b|\bcouch(?:es)?\b|armchair|furniture|wardrobe|bed frame|dining table|沙发|家具|衣柜|餐桌|床架/i],
   ['Bags', /\b(?:hand)?bags?\b|backpack|wallet|purse|tote|手提包|背包|钱包|托特包|女包|斜挎包/i],
   ['Shoes', /\bshoes?\b|sneaker|\bboots?\b|sandal|slipper|鞋|靴/i],
   ['Beauty', /cosmetic|makeup|perfume|skincare|lipstick|美妆|香水|化妆|口红/i],
@@ -43,7 +44,6 @@ const CATEGORY_WORDS = [
   ['Sports', /\byoga\b|fitness|\bgym\b|cycling|fishing|camping|瑜伽|健身|运动器材|户外/i],
   ['Fashion', /\bdress(?:es)?\b|t-?shirt|hoodie|jacket|\bskirts?\b|trousers|连衣裙|裙|外套|卫衣|衬衫|裤/i],
   ['Vehicles', /\b(?:cars?|suvs?|trucks?|motorcycles?|e-?bikes?|electric scooters?)\b|汽车|电动车|摩托车|整车|新能源车/i],
-  ['Furniture', /\bsofas?\b|\bcouch(?:es)?\b|armchair|furniture|wardrobe|bed frame|dining table|沙发|家具|衣柜|餐桌|床架/i],
   ['Home', /\blamps?\b|\bmugs?\b|kitchen|bedding|\bvase|台灯|马克杯|家居|厨房/i],
 ]
 export const categoryOf = (text, fallback) => CATEGORY_WORDS.find(([, re]) => re.test(text))?.[0] || fallback
