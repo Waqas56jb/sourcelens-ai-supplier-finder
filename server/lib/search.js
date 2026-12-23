@@ -145,8 +145,8 @@ async function searchWeb(db, product, spent) {
   if (!settings().webSearches) return null
   try {
     await useBudget(db, 'provider_calls')
-    const { companies, query } = await findOnWeb(product, spent)
-    return { ok: true, query, companies }
+    const { companies, query, stock } = await findOnWeb(product, spent)
+    return { ok: true, query, companies, stock }
   } catch (err) {
     console.error('web search:', err.message)
     return { ok: false, companies: [], code: err.code || 'failed', reason: `The web search ${err.message}` }
