@@ -370,7 +370,8 @@ function closeSup(){$('#sheet').dataset.key='';document.documentElement.classLis
 /* ---------------- search flow ---------------- */
 /* Which listings are opened by themselves: the factory leads, then factories with the closest designs. One per company. */
 const toOpen=r=>[...new Set([...(r.leads||[]).map(x=>x.key),...cards(r.results.filter(shown)).map(x=>x.s).sort((a,b)=>RANK[a.match]-RANK[b.match]||isMaker(b)-isMaker(a)||byOrder(a,b)).map(s=>s.key)])];
-function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.region=r.web?.stock&&r.web.ok&&r.web.companies.length?'web':'china';S.moqList=(r.compared?r.results.filter(shown):r.results).some(single)?'small':'all';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
+/* A brand typed for genuine stock opens on the Web tab; a brand only seen in the photo keeps the marketplaces first, with a note. */
+function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.region=r.search.attributes?.brand_given&&r.web?.ok&&r.web.companies.length?'web':'china';S.moqList=(r.compared?r.results.filter(shown):r.results).some(single)?'small':'all';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
 /* The four steps follow the server: each one completes when that stage has really finished. */
 const STAGES=['read','detect','search','compare'],STEPS=['Reading the photo','Detecting the product','Searching marketplaces','Comparing with your photo'];
 /* input is a photo (Blob) or { link } to a picture. cropped: the person already cut it down to the product. */
