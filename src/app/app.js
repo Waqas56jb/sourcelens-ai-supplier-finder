@@ -113,6 +113,8 @@ function homeCards(){if(S.loading)return `<div class="full">${spin('Loading your
  <div class="card list"><div class="r sp"><h3>Saved suppliers</h3>${short.length?'<button class="pill bgp" data-go="saved">Compare</button>':''}</div>${short.length?`<div>${short.map(s=>`<button class="li" data-sup="${esc(s.key)}">${thumb(s)}<div class="grow"><b class="el">${nameOf(s)}</b><small class="el">${esc(s.marketplace)} · ${moqText(s)}</small></div><div class="price sm">${usd(s)}</div></button>`).join('')}</div>`:'<p class="s">Tap the bookmark on any supplier to keep it here.</p>'}</div>
  ${t?`<button class="card dk msgc" data-chat="${esc(t.key)}"><div class="r">${thumb(t.supplier)}<div class="grow"><h3 class="el">${nameOf(t.supplier)}</h3><span class="s el">${esc(t.supplier.marketplace)}</span></div></div><div class="bub it clip">${esc(m.body)}</div><span class="r sp"><span class="s">${ago(m.created_at)}</span><span class="pill o">Open</span></span></button>`
  :'<div class="card dk msgc"><h3>No messages yet</h3><div class="s">Open a supplier and choose Message to prepare an inquiry in English or Chinese.</div></div>'}`}
+/* Optional brand, for genuine stock of a brand the photo may not show (a Moncler logo is often too small to read). */
+const brandField=id=>`<label class="linkin brandin"><span>${ic('badge-check',18)}</span><input id="${id}" data-brand maxlength="60" autocomplete="off" value="${esc(S.brand||'')}" placeholder="Brand (optional), e.g. Moncler" aria-label="Brand for genuine stock, optional"></label>`;
 /* When the Apify credit is used up, every marketplace search would come back empty: say so before a photo is added. */
 const creditNote=()=>{const c=S.usage?.data_credit;if(!c?.out)return '';const on=c.renews?` or when it renews on ${new Date(c.renews).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}`:'';
  return note('triangle-alert',`<b>Marketplace searches are paused: this month's credit of the data service (Apify) is used up</b> (${money(c.used)} of ${money(c.limit)}). Photos are still read and the Web tab still works, but no marketplace or Europe listings can load until credit is added to the Apify account${on}.`)};
@@ -121,6 +123,7 @@ V.home=()=>`<div class="dash fade">
  <div class="up"><h1>Find the <em>supplier</em> for any product</h1>
   <div class="drop" data-act="pick" id="drop" role="button" tabindex="0"><div class="th">${ic('image-up',30)}</div><div class="grow"><h3>Add a product photo</h3><div class="s">Drop it here or tap to browse</div></div><div class="ib o">${ic('arrow-up',20,2.4)}</div></div>
   <form class="linkin" id="linkform" novalidate><span>${ic('link',18)}</span><input id="imglink" type="url" inputmode="url" autocomplete="off" placeholder="Paste a product or image link" aria-label="Product or image link"><button class="ib s o" aria-label="Search with this link">${ic('arrow-right',18,2.4)}</button></form>
+  ${brandField('brandhome')}
   <div class="r wrap mk"><span class="s">Searches</span>${PLATS.filter(x=>x!=='Global Sources').map(x=>pill(x)).join('')}</div></div>
  <div class="im scene" style="${bg('hero')}"><span></span><div class="bar gd"><div><h3>Try it with a sample</h3><span style="font-size:13px;opacity:.8">Runs a real search</span></div><button class="ib o" data-sample="bag" aria-label="Run a sample search">${ic('play',18)}</button></div></div>
  ${homeCards()}
@@ -198,20 +201,32 @@ function europeView(r){const e=r.europe,q=r.search;
  ${head('Manufacturers in Europe',e.factories.length)}<div class="grid">${e.factories.map(euCard).join('')}</div>`}
 /* ---------------- web ---------------- */
 /* Companies found on websites, directories and brand pages. Each one comes with the page that shows it. */
-const WTYPE={brand_owner:['Brand owner','k','badge-check'],licensee:['Brand licensee','k','badge-check'],manufacturer:['Manufacturer','o','factory'],authorized_distributor:['Authorized distributor','k','badge-check'],wholesaler:['Wholesaler','g','package'],directory:['Directory listing','g','link'],retailer:['Shop','g','package']};
+const WTYPE={brand_owner:['Brand owner','k','badge-check'],licensee:['Brand licensee','k','badge-check'],manufacturer:['Manufacturer','o','factory'],authorized_distributor:['Authorized distributor','k','badge-check'],stock_wholesaler:['Branded stock wholesaler','k','package'],wholesaler:['Wholesaler','g','package'],directory:['Directory listing','g','link'],retailer:['Shop','g','package']};
 const WMATCH={same_product:'Same product',same_brand:'Same brand',same_type:'Same kind of product'};
 const webRow=(c,i)=>{const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return ''}},go=(u,t,ico='external-link')=>link(u)?`<a class="pill bgp" href="${link(u)}" target="_blank" rel="noopener noreferrer">${ic(ico,14)}${t}</a>`:'';
  return `<article class="card wb" style="animation-delay:${Math.min(i,12)*.04}s"><div class="r sp wrap"><div class="grow" style="min-width:0"><h3>${esc(c.name)}</h3><span class="s">${esc(c.country||'Country not specified')}${c.website?' · '+esc(host(c.website)):''}</span></div><div class="r wrap" style="gap:6px">${pill(...WTYPE[c.type])}${pill(WMATCH[c.match],c.match==='same_product'?'o':'g')}</div></div>
  ${c.evidence?`<blockquote>“${esc(c.evidence)}”<cite>${esc(c.source_site)}</cite></blockquote>`:''}
  <div class="r wrap ct">${c.email?`<a class="pill" href="mailto:${esc(c.email)}">${ic('mail',14)}${esc(c.email)}</a>`:''}${c.phone?`<a class="pill" href="tel:${esc(c.phone.replace(/[^+\d]/g,''))}">${ic('phone',14)}${esc(c.phone)}</a>`:''}${c.min_order?pill('Min. order: '+esc(c.min_order),'g'):''}</div>
  <div class="r wrap" style="gap:6px">${go(c.website,'Website')}${go(c.source_url,'Proof page','badge-check')}${c.contact_url&&c.contact_url!==c.website?go(c.contact_url,'Contact page','message-circle'):''}</div></article>`};
+/* What a buyer checks before paying for branded stock. The app shows what each company says; it never says goods are genuine. */
+const brandChecks=b=>`<div class="card chk"><h3>Before you buy ${esc(b)} stock</h3><ol>
+ <li>Ask for the supplier's purchase invoice from ${esc(b)} or an authorised distributor, its company number and its EU VAT number, and check the VAT number on the EU VIES website.</li>
+ <li>Check the company on ${esc(b)}'s own website or store list when the brand publishes one, and in the official company register of its country.</li>
+ <li>Avoid prices far below ${esc(b)}'s own, and any offer that says AAA, 1:1, mirror, replica or inspired.</li>
+ <li>Pay by bank transfer to an account in the company's own name, never by personal transfer, gift card or crypto.</li>
+ <li>Order one piece or a small lot first and check labels, tags and codes. Many brands let you check a code or tag on their own website.</li></ol>
+ <p class="s">Each company below is shown with the page where it says what it sells. SourceLens does not check whether goods are genuine.</p></div>`;
 function webView(r){const w=r.web,q=r.search,brand=q.attributes?.is_branded&&q.attributes.brand;
  if(!w)return note('link','<b>The wider web was not searched for this product yet.</b> Searches made from now on include it. Search again to see the suppliers found on websites and directories.',q.image_url?again:'');
  if(!w.ok)return note('triangle-alert',`<b>${esc(w.reason)}.</b> The marketplace results are not affected. Search again in a few minutes.`,q.image_url?again:'');
  if(!w.companies.length)return note('link',`<b>No supplier for “${esc(w.query)}” came back from websites and directories.</b> The marketplace results are in the other tabs.`);
- const genuine=w.companies.filter(c=>['brand_owner','licensee','manufacturer','authorized_distributor','wholesaler'].includes(c.type)).length;
- return `${note('link',`<b>${w.companies.length} ${w.companies.length===1?'company':'companies'} found on company websites, directories and brand pages${genuine?`, ${genuine} of them ${brand?'the brand, its distributors or wholesalers':'manufacturers or wholesalers'}`:''}.</b> Each one comes with the page that shows it: open “Proof page” to check before you buy.${brand?` For a genuine ${esc(brand)} product, buy from the brand or its authorized distributors. They usually sell to registered companies.`:''}`)}
+ const genuine=w.companies.filter(c=>['brand_owner','licensee','manufacturer','authorized_distributor','stock_wholesaler','wholesaler'].includes(c.type)).length,stock=w.companies.filter(c=>c.type==='stock_wholesaler').length;
+ return `${note('link',`<b>${w.companies.length} ${w.companies.length===1?'company':'companies'} found on company websites, directories and brand pages${genuine?`, ${genuine} of them ${brand?'the brand, its distributors or wholesalers':'manufacturers or wholesalers'}`:''}.</b> Each one comes with the page that shows it: open “Proof page” to check before you buy.${brand?` For genuine ${esc(brand)} goods, buy from the brand, its authorized distributors${stock?` or the ${stock} branded stock ${stock===1?'wholesaler':'wholesalers'} below, who say on their own pages that they sell original stock to businesses`:''}. They usually sell to registered companies.`:''}`)}
+ ${brand&&w.stock?brandChecks(brand):''}
  ${head('Suppliers on the web',w.companies.length)}<div class="wbl">${w.companies.map(webRow).join('')}</div>`}
+/* For a known brand: the marketplace sellers are not checked, so point to the brand's channels and stock wholesalers. */
+const genuineNote=r=>{const a=r.search.attributes||{};if(!(a.is_branded&&a.brand&&r.web?.stock))return '';const n=r.web.ok?r.web.companies.filter(c=>['brand_owner','authorized_distributor','stock_wholesaler'].includes(c.type)).length:0;
+ return note('badge-check',`<b>Looking for genuine ${esc(a.brand)}? Open Websites & distributors.</b> Marketplace sellers below are not checked by ${esc(a.brand)} or by this app, and well-known brands are often copied on marketplaces. ${n?`${n} ${n===1?'company':'companies'} there ${n===1?'is':'are'} the brand or ${n===1?'a wholesaler':'wholesalers'} who say they sell original ${esc(a.brand)} stock to businesses, each with its page.`:'That tab lists the brand\'s own channels when they are public.'}`,`<button class="btn sm" data-region="web">${ic('link',16)}Genuine stock sources</button>`)};
 const linkCards=r=>`<div class="links">${r.links.map(l=>`<a class="li" href="${link(l.url)}" target="_blank" rel="noopener noreferrer"><div class="th o">${ic('external-link',20)}</div><div class="grow"><b>Search on ${esc(l.marketplace)}</b><small class="el">${esc(l.keywords)}</small></div><span class="e">${ic('chevron-right',18)}</span></a>`).join('')}</div>`;
 V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div class="th o">${ic('triangle-alert',22)}</div><div class="grow"><h3>${S.retry?'The search did not finish':'This search did not open'}</h3><p class="s">${esc(S.err)}</p></div><div class="r wrap">${S.retry?'<button class="btn o sm" data-act="retry">Try again</button>':''}<button class="btn sm" data-act="pick">Choose another photo</button></div></div></div>`;
  if(!S.res)return S.loading||S.busy?spin('Loading results'):empty('No results yet','bag_pe','home','Start a search');
@@ -228,6 +243,7 @@ V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div cl
  </div><div style="display:flex;flex-direction:column;gap:14px;min-width:0">
   ${regionTabs(r,close)}
   ${S.region==='europe'?europeView(r):S.region==='web'?webView(r):`
+  ${genuineNote(r)}
   ${a.is_branded?`<div class="card pe note"><div class="th o">${ic('badge-check',22)}</div><p class="grow">${r.compared&&n&&!r.counts.same
    ?`<b>${a.brand?esc(a.brand):'This'} is a brand, and its exact design was not found.</b> Brands often have designs made only for them, which factories do not offer to others. The closest designs are below.${maker?' Suppliers with a private label option may make a similar one for you.':''}`
    :`<b>${a.brand?esc(a.brand)+' branding was seen in this photo.':'This looks like a branded product.'}</b> Results are wholesalers, resellers or compatible products. Verify the seller before you buy.`}</p>${!r.counts.same&&maker?`<button class="btn sm" data-flag="private_label">${ic('sparkles',16)}${S.flags.has('private_label')?'Show all':'Show private label'}</button>`:''}</div>`:''}
@@ -354,7 +370,7 @@ function closeSup(){$('#sheet').dataset.key='';document.documentElement.classLis
 /* ---------------- search flow ---------------- */
 /* Which listings are opened by themselves: the factory leads, then factories with the closest designs. One per company. */
 const toOpen=r=>[...new Set([...(r.leads||[]).map(x=>x.key),...cards(r.results.filter(shown)).map(x=>x.s).sort((a,b)=>RANK[a.match]-RANK[b.match]||isMaker(b)-isMaker(a)||byOrder(a,b)).map(s=>s.key)])];
-function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.region='china';S.moqList=(r.compared?r.results.filter(shown):r.results).some(single)?'small':'all';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
+function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.region=r.web?.stock&&r.web.ok&&r.web.companies.length?'web':'china';S.moqList=(r.compared?r.results.filter(shown):r.results).some(single)?'small':'all';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
 /* The four steps follow the server: each one completes when that stage has really finished. */
 const STAGES=['read','detect','search','compare'],STEPS=['Reading the photo','Detecting the product','Searching marketplaces','Comparing with your photo'];
 /* input is a photo (Blob) or { link } to a picture. cropped: the person already cut it down to the product. */
@@ -362,7 +378,7 @@ async function search(input,cropped=false){if(S.busy)return;const mine=S;S.busy=
  const local=input.link?null:URL.createObjectURL(input);$('#scanimg').style.cssText=(local?`background-image:url('${local}')`:photo(input.link))+';background-position:center;background-size:cover';
  $('#scansteps').innerHTML=STEPS.map((t,i)=>input.link&&!i?'Opening the link':t).map(t=>`<div class="stp"><i>${ic('check',14,3)}</i><span class="el">${t}</span></div>`).join('');
  const el=$$('#scansteps .stp');$('#scan').classList.add('on');el[0].classList.add('on');
- try{const r=await api.search(input,cropped,(stage,info)=>{const i=STAGES.indexOf(stage);el[i].classList.remove('on');el[i].classList.add('ok');el[i+1]?.classList.add('on');if(info.image)$('#scanimg').style.cssText+=';'+photo(info.image);if(info.product_name)el[i].lastChild.textContent='Detected: '+info.product_name});
+ try{const r=await api.search(input,cropped,S.brand,(stage,info)=>{const i=STAGES.indexOf(stage);el[i].classList.remove('on');el[i].classList.add('ok');el[i+1]?.classList.add('on');if(info.image)$('#scanimg').style.cssText+=';'+photo(info.image);if(info.product_name)el[i].lastChild.textContent='Detected: '+info.product_name});
   await new Promise(d=>setTimeout(d,350));if(S!==mine)return;S.busy=false;S.usage=r.usage;S.latest=r;openResult(r);if(r.cached)toast('Saved result, no new cost','history');else loadDetails(toOpen(r));
   api.searches().then(x=>{if(S!==mine)return;S.searches=x;learn();if(S.view==='home'||S.view==='history')render()}).catch(()=>{})}
  catch(e){if(S!==mine)return;S.busy=false;S.err=e.message;S.view='results';render();api.usage().then(u=>{S.usage=u;chrome()}).catch(()=>{})}
@@ -375,7 +391,7 @@ let photoBox=null;
 function openPhoto(blob,crop=false){closePhoto();const url=URL.createObjectURL(blob);photoBox={blob,url,area:null};
  $('#sheet').innerHTML=`<div class="sc2"><div class="r sp"><h2 style="padding-left:8px">Your photo</h2><button class="ib s" data-act="close" aria-label="Close">${ic('x',18)}</button></div>
  <div class="cropw"><div class="crop" id="crop"><img src="${url}" alt="Your photo" draggable="false"></div></div><p class="s" id="cropnote" style="text-align:center"></p>
- <button class="btn w" data-act="crop" id="cropbtn"></button></div><div class="ft"><button class="slide o" data-act="find"><i>${ic('scan-search',22)}</i><span>Find suppliers</span><em>${ic('chevrons-right',20)}</em></button></div>`;
+ ${brandField('brandsheet')}<button class="btn w" data-act="crop" id="cropbtn"></button></div><div class="ft"><button class="slide o" data-act="find"><i>${ic('scan-search',22)}</i><span>Find suppliers</span><em>${ic('chevrons-right',20)}</em></button></div>`;
  setCrop(crop);openSheet('photo')}
 function setCrop(on){$('#crop .frame')?.remove();photoBox.area=on?cropFrame($('#crop')):null;$('#cropbtn').innerHTML=on?ic('image',18)+'Use the whole photo':ic('crop',18)+'Adjust crop';
  $('#cropnote').textContent=on?'Drag the frame or its corners around one product.':'The main product is found for you. Adjust the crop when the photo shows several products.'}
@@ -420,6 +436,8 @@ function render(still=false){const rows='.filters,.chips,.cmps',pos=$$(rows).map
  const d=$('#drop');if(d){d.ondragover=e=>{e.preventDefault();d.classList.add('ov')};d.ondragleave=()=>d.classList.remove('ov');d.ondrop=e=>{e.preventDefault();d.classList.remove('ov');readFile(e.dataTransfer.files[0])}}}
 $('#file').onchange=e=>{readFile(e.target.files[0]);e.target.value=''};
 /* A listing photo that fails to load is removed, which leaves the neutral placeholder behind it. */
+/* The brand typed on the home screen or in the photo sheet is used by the next searches until it is cleared. */
+document.addEventListener('input',e=>{if(e.target.dataset?.brand!==undefined)S.brand=e.target.value.trim()});
 document.addEventListener('error',e=>{if(e.target.classList?.contains('pi'))e.target.remove()},true);
 document.addEventListener('change',async e=>{const row=S.saved.get(e.target.dataset?.note);if(!row?.id)return;
  try{row.note=(await api.note(row.id,e.target.value)).note;toast('Note saved')}catch(x){oops(x)}});

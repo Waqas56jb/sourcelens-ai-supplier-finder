@@ -7,7 +7,7 @@ import { settings } from '../lib/env.js'
  */
 const ACTOR = 'topapi/shein-product-scraper'
 const SHOPS = ['us', 'de', 'es', 'nl', 'ca', 'au']
-export const COST = 0.0013 // USD for one product read in two shops
+export const COST = 0.0026 // USD for one product read in four shops
 
 /** The product number in a SHEIN link, or null for any other link. */
 export function sheinProduct(address) {
@@ -29,8 +29,9 @@ const labelOf = (title) => { const word = String(title || '').match(/^([A-Z][A-Z
 /** Returns { image, title, price, currency, brand, url }, or null when SHEIN did not show this product. */
 export async function readShein({ id, shop }) {
   if (!settings().apifyToken) return null
-  // One product can be missing in one country, so two shops are asked at once and the first answer counts.
-  const shops = [...new Set([SHOPS.includes(shop) ? shop : 'us', 'us', 'de'])].slice(0, 2)
+  // SHEIN shows a product in one country and not, this time, in another, so four shops are asked at once and the
+  // first answer counts. In testing that read links that a single shop missed, and answered in about 30 seconds.
+  const shops = [...new Set([SHOPS.includes(shop) ? shop : 'us', 'us', 'de', 'es', 'nl'])].slice(0, 4)
   const read = async (country) => {
     const rows = await runActor(ACTOR, { searchTerms: [id], country, widerSearch: false, maxResults: 5 }, { timeout: 120 })
     const row = rows.find((r) => String(r.goodsId) === id)

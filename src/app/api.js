@@ -71,12 +71,14 @@ export const api = {
 
   /**
    * Runs a search for a photo, or for { link } to a picture. cropped says the person already cut the photo to the product.
+   * brand: a brand the person typed, to look for genuine stock of it.
    * onStage(name, info) fires when the server has finished that stage.
    */
-  async search(photo, cropped, onStage) {
+  async search(photo, cropped, brand, onStage) {
     const body = new FormData()
     photo.link ? body.append('image_url', photo.link) : body.append('image', photo, 'photo')
     if (cropped) body.append('cropped', '1')
+    if (brand) body.append('brand', brand)
     const res = await request('/api/search', { method: 'POST', body, headers: { accept: 'application/x-ndjson' }, timeout: 310000 })
     const reader = res.body.getReader(), decoder = new TextDecoder()
     let rest = ''

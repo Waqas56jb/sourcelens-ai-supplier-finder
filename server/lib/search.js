@@ -176,7 +176,7 @@ async function earlierMatches(db, hash, name, suppliers) {
 export async function runSearch(request, { db, user, main }, emit) {
   const s = settings(), started = Date.now(), spent = { ai: 0, data: 0 }
   const image = await readImage(request, spent)
-  const earlier = await findEarlier(db, image.hash, image.source)
+  const earlier = await findEarlier(db, image.hash, image.source, image.brand)
   if (earlier.full) {
     await addCost(db, spent)
     for (const stage of STAGES) emit(stage)
@@ -207,6 +207,8 @@ export async function runSearch(request, { db, user, main }, emit) {
       }
     }
     product.attributes.source = image.source
+    // A brand the person typed counts as seen: the Web tab then looks for that brand's channels and branded stock.
+    if (image.brand) Object.assign(product.attributes, { is_branded: true, brand: image.brand, brand_known: true, brand_given: image.brand })
     emit('detect', { product_name: product.product_name, category: product.category })
 
     // Marketplaces get only the product, unless the person already cropped the photo.

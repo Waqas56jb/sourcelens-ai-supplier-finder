@@ -1,7 +1,7 @@
 import { request as httpsRequest } from 'node:https'
 import { lookup as dnsLookup } from 'node:dns'
 import { BlockList, isIP } from 'node:net'
-import { AppError } from './http.js'
+import { AppError, str } from './http.js'
 import { readPage } from './page.js'
 import { redraw, sha256 } from './picture.js'
 import { COST, readShein, sheinProduct } from '../providers/apify-shein.js'
@@ -109,18 +109,20 @@ async function fromLink(address, spent) {
  * It is redrawn at 1600 pixels or less, which also removes location data.
  * image_url may also be a product page; source then says which one.
  * cropped is true when the person already cut the photo down to the product.
+ * brand is the brand the person typed, when they look for genuine stock of a brand the photo may not show.
  */
 export async function readImage(request, spent) {
   if (Number(request.headers.get('content-length')) > MAX_BYTES + 100000) throw tooBig()
   const type = request.headers.get('content-type') || ''
-  let file = null, link = '', cropped = false
+  let file = null, link = '', cropped = false, brand = ''
   try {
     if (type.includes('multipart/form-data')) {
       const form = await request.formData()
       file = form.get('image')
       link = form.get('image_url') || ''
       cropped = form.get('cropped') === '1'
-    } else link = (await request.json())?.image_url || ''
+      brand = str(form.get('brand'), 60)
+    } else ({ image_url: link = '', brand = '' } = (await request.json()) || {})
   } catch {
     throw new AppError(400, 'bad_request', 'The photo did not arrive complete. Please try again.')
   }
@@ -132,7 +134,7 @@ export async function readImage(request, spent) {
   else throw new AppError(400, 'no_image', 'Please add a photo.')
   sniff(buffer)
   try {
-    return { ...(await redraw(buffer, 1600)), hash: sha256(buffer), cropped, source }
+    return { ...(await redraw(buffer, 1600)), hash: sha256(buffer), cropped, source, brand: str(brand, 60) || null }
   } catch {
     throw notImage()
   }
