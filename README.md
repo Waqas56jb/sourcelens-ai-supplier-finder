@@ -80,8 +80,8 @@ npm run dev                   # serves the pages and /api together
 | `MAX_STRICT_CHECKS` | `10` | Listings checked by the strict model, up to 40. The main part of the AI cost |
 | `GEMINI_API_KEY` | | Only with `VISION_PROVIDER=gemini` |
 | `APIFY_TOKEN` | | Marketplace data. Without it, results are direct search links |
-| `SHIP_TO` | `FR` | Country for AliExpress prices and availability |
-| `DATA_PROVIDERS` | `apify-1688,apify-1688-alt,apify-alibaba,apify-aliexpress,apify-made-in-china,apify-dhgate` | Active sources, in order of preference |
+| `SHIP_TO` | `FR` | Buyer's country: delivered-price estimate, Web tab, and AliExpress prices when it is switched on |
+| `DATA_PROVIDERS` | `apify-1688,apify-1688-alt,apify-alibaba,apify-made-in-china` | Active sources, in order of preference. AliExpress and DHgate are off: their shops resell finished goods. Add `apify-aliexpress` or `apify-dhgate` to switch them on |
 | `MAX_IMAGE_RESULTS` | `60` | Listings per photo search, up to 60 |
 | `MAX_KEYWORD_RESULTS` | `10` | Listings per keyword search, up to 60 |
 | `MAX_RUN_COST_USD` | `0.03` | Hard ceiling for one marketplace run |
@@ -111,15 +111,17 @@ Daily counters reset at 00:00 UTC. Searches, AI calls, marketplace calls and the
 | `apify-1688-alt` (backup) | [blueskyscraper/1688-image-search-scraper](https://apify.com/blueskyscraper/1688-image-search-scraper) | Photo | $0.0005 per result |
 | `apify-alibaba` | [piotrv1001/alibaba-image-search-scraper](https://apify.com/piotrv1001/alibaba-image-search-scraper) | Photo | $0.02 per photo |
 | | [blueskyscraper/alibaba-products-scraper](https://apify.com/blueskyscraper/alibaba-products-scraper) | English keywords, only when the photo search fails | $0.0012 per result |
-| `apify-aliexpress` | [piotrv1001/aliexpress-image-search-scraper](https://apify.com/piotrv1001/aliexpress-image-search-scraper) | Photo, single pieces | $0.02 per photo |
+| `apify-aliexpress` (off) | [piotrv1001/aliexpress-image-search-scraper](https://apify.com/piotrv1001/aliexpress-image-search-scraper) | Photo, single pieces | $0.02 per photo |
 | `apify-made-in-china` | [automation-lab/made-in-china-scraper](https://apify.com/automation-lab/made-in-china-scraper) | English keywords | $0.001 per run + $0.0009 per result |
-| `apify-dhgate` | [automation-lab/dhgate-product-supplier-scraper](https://apify.com/automation-lab/dhgate-product-supplier-scraper) | English keywords | $0.005 per run + $0.0002 per result |
+| `apify-dhgate` (off) | [automation-lab/dhgate-product-supplier-scraper](https://apify.com/automation-lab/dhgate-product-supplier-scraper) | English keywords | $0.005 per run + $0.0002 per result |
 | SHEIN product links | [topapi/shein-product-scraper](https://apify.com/topapi/shein-product-scraper) | One product by its number, only when a SHEIN link is pasted; four country shops are asked at once | $0.0026 per link |
 | `apify-global-sources` (off) | [lentic_clockss/globalsources-scraper](https://apify.com/lentic_clockss/globalsources-scraper) | English keywords, with phone and email | $0.005 per run + $0.003 per result |
 
+**AliExpress and DHgate are off by default** (since 24 Dec 2026): their shops are resellers that buy from the factories, not the source. Searches stored before that are shown without their listings.
+
 A backup starts when the source before it fails, finds nothing or takes longer than 25 seconds. Keyword hits are kept only when their photo passes the visual check.
 
-**Swap a source** by editing `DATA_PROVIDERS` and redeploying. For example, `apify-1688-alt,apify-1688,apify-alibaba` prefers the other 1688 tool and drops AliExpress, Made-in-China and DHgate.
+**Swap a source** by editing `DATA_PROVIDERS` and redeploying. For example, `apify-1688-alt,apify-1688,apify-alibaba` prefers the other 1688 tool and drops Made-in-China.
 
 **Add a source** by writing one file in `server/providers/` that exports `name`, `marketplace`, `lang`, `ready()` and `searchByImage()` and/or `searchByKeyword()`, then listing it in `server/providers/index.js`. Any of the existing files is a template.
 
@@ -148,11 +150,15 @@ In testing, SHEIN, Amazon.com, IKEA and Shopify shops such as Soundcore worked. 
 
 ## Order of results
 
-Same product first, then very similar ones. Inside each group: MOQ 1, then dropshipping, MOQ 2, MOQ up to 10, MOQ not known yet, larger quantities. Inside each of those the closest matches and then the lowest prices come first. Lowest price, lowest MOQ and best match can be chosen instead.
+Same product first, then very similar ones. Inside each group direct manufacturers come first (a factory the marketplace inspected, then a factory account, then sellers that do not say, then traders and resellers), and within those MOQ 1, then dropshipping, MOQ 2, MOQ up to 10, MOQ not known yet, larger quantities. Inside each of those the closest matches and then the lowest prices come first. Lowest price, lowest MOQ and best match can be chosen instead.
 
 **Strongest factory leads** lists up to three companies with evidence: their 1688 listing has the same photographs as the shop page (also when only the colour was changed), they sell the same product and have a factory account, they matched other products you searched, or they use the product's label in their own 1688 listings (for an unknown label, one extra keyword search of about $0.01). It is evidence, not proof: photographs can be copied, and many 1688 resellers also call themselves a factory. Famous brands get no leads, because sellers of their designs on these marketplaces are not their factories.
 
 **Websites & distributors** (`server/lib/websearch.js`): the third tab searches beyond the marketplaces with OpenAI's web search: brand owners and licensees, manufacturers, authorized distributors and wholesalers on company websites, brand pages, industrial directories and supplier databases. For branded products it looks for genuine sources only. For a well-known brand a second web search runs at the same time for **branded stock wholesalers**: B2B wholesalers, stock-lot and past-season traders and dropshipping suppliers whose own page says they sell original goods of that brand to businesses (luxury brands such as Moncler and Gucci name no distributors). When the brand was typed, the results page opens on this tab; when it was only seen in the photo, the China tab opens with a note that points to it. The tab shows a checklist for buying branded stock (invoice, VAT number on VIES, bank transfer to the company, one piece first) and says on the China tab that marketplace sellers are not checked. A brand the photo does not show, such as a Moncler logo too small to read, can be typed in the optional **Brand** field on the home screen or in the photo sheet. The app never says goods are genuine: it shows what each company's page says, with the page. In the live test of 23 Dec 2026 a Moncler coat (brand typed) brought 6 such wholesalers, a Gucci track jacket 7 and an Essentials hoodie 5, with minimum orders and contacts where the page gave them. The AI may report only what a page it found says, and every company comes with that page ("Proof page"); a company whose page the search did not visit, and anything on a consumer marketplace, is dropped.
+
+**Luxury and designer brands** (`src/shared/luxury.js`): for a brand on that list, typed or seen in the photo, the results open on the Web tab, and the marketplace listings that look like the item are hidden behind **Show look-alikes**, because these brands do not sell through 1688, Alibaba or Made-in-China. A third web search looks for the channels luxury concierge and sourcing services use: luxury B2B and dropshipping platforms that supply from European boutique and warehouse stock, and personal shoppers who buy at the brand's boutiques. The tab explains the four channels (the brand's wholesale account, stock houses, luxury B2B platforms, personal shoppers) and counts what it found for each. A search stored with an older Web tab gets a new one when the same photo is searched again; only the Web tab is renewed, so it costs no marketplace credit.
+
+**Listed prices** (`server/lib/rank.js`): a listed price is what the seller publishes, not a quote. The results page shows the usual listed price of the same product per marketplace (the middle half of at least three sellers; 1688 sells inside China and is cheaper than Alibaba, so each is measured against itself). A listing under 40% of the middle price of at least four sellers on its marketplace is marked "Below usual price" and never counts as the lowest: such a price is often for the cheapest option or a huge quantity. The "Ask price" message quotes the listing's link and listed price and asks for a written unit price for the quantity, for every size and colour, and whether the seller makes it in its own factory.
 
 **Delivered price** (`src/shared/landed.js`): every supplier shows an estimated price of one piece delivered to the `SHIP_TO` country: the listed price, the seller's shipping inside China when the 1688 listing gives it, air parcel shipping (the AI's estimate of the packed weight × `SHIP_RATE_USD_PER_KG`) and import VAT. Only the price and the China shipping come from the seller, so the app always calls the total an estimate.
 
@@ -177,7 +183,7 @@ Average of four real searches on 20 December 2026 (41 to 75 seconds each):
 | 50 | $99 | $35 |
 | 100 | $198 | $69 |
 
-Apify's free plan includes $5 of credit a month, or roughly 75 searches. It also runs at most five jobs at once, so searches made at the same time wait for each other. A photo searched again within 7 days costs nothing. To spend less on data, remove `apify-aliexpress` or `apify-alibaba` ($0.02 a search each). To spend less on AI, lower `MAX_STRICT_CHECKS`.
+Apify's free plan includes $5 of credit a month, or roughly 75 searches. It also runs at most five jobs at once, so searches made at the same time wait for each other. A photo searched again within 7 days costs nothing. To spend less on data, remove `apify-alibaba` ($0.02 a search). To spend less on AI, lower `MAX_STRICT_CHECKS`.
 
 ## Known limits
 
@@ -189,7 +195,9 @@ Apify's free plan includes $5 of credit a month, or roughly 75 searches. It also
 - **1688 asks foreign visitors to sign in.** In testing, all 1688 listing links opened a login or a slider puzzle, and the Google Translate version did the same. A free 1688 account gets past it. The app therefore shows photos, price steps, MOQ, supplier, location and years itself, with English titles.
 - **1688 gives the MOQ only on the listing page.** The app opens up to eight of the closest listings by itself after a search; others when you open them or press **Load 1688 MOQs** ($0.002 each).
 - **Some listed prices are placeholders.** A price under 5% of the typical one is marked "Check price" and never counted as the lowest.
-- **AliExpress listings have no shop name.** Its source does not give one, so they appear as "AliExpress seller". Their price is for one piece.
+- **AliExpress listings have no shop name** when AliExpress is switched on. Its source does not give one, so they appear as "AliExpress seller". Their price is for one piece.
+- **A listed price is not a quote.** No marketplace publishes verified factory prices; the real price comes in the seller's written quote. The app shows the usual price range and marks prices far below it, but cannot confirm any price.
+- **Genuine luxury has no factory price.** Luxury brands do not sell through factories or marketplaces. The Web tab shows companies that say on their own pages that they sell original goods, each with that page; the app does not check whether goods are genuine.
 - **Some fields are estimates.** The match score comes from the visual check. Supplier type, dropshipping and private label are read from the listing's own words and stay empty when unclear.
 - **Third-party sources can change or stop.** When a source fails, the backup for that marketplace is used, and the page names what failed. When all fail, the page shows direct search links, and the search is not counted.
 - **You are responsible for following each marketplace's terms.**

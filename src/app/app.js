@@ -6,6 +6,7 @@ import {api,start,login,logout} from './api.js'
 import {redraw,cropFrame} from './crop.js'
 import {byOrder} from '../shared/order.js'
 import {isMaker,roleOf} from '../shared/role.js'
+import {isLuxury} from '../shared/luxury.js'
 import {landed,BULKY} from '../shared/landed.js'
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -20,10 +21,12 @@ document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic,+e
    moqList  the list in the China tab: 'small' (MOQ 1–2 or dropshipping), 'large' (higher or unknown MOQ) or 'all'
    region   the results tab: 'china' (marketplaces), 'europe' (European manufacturers) or 'web' (suppliers on the wider web) */
 const fresh=()=>({view:'home',res:null,latest:null,searches:[],saved:new Map(),msgs:[],email:'',test:null,sup:new Map(),usage:null,loading:true,err:null,retry:null,
- plat:'All',region:'china',moqList:'small',flags:new Set(),cat:'All',dropFirst:false,sort:'first',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),chat:null,text:'',lang:'en',busy:false,open:null});
+ plat:'All',region:'china',moqList:'small',flags:new Set(),cat:'All',dropFirst:false,sort:'first',less:false,cmp:new Set(),opening:new Set(),tried:new Set(),showLux:false,chat:null,text:'',lang:'en',busy:false,open:null});
 let S=fresh();
 const FLAGS=[['moq1','MOQ 1','user'],['dropshipping','Dropshipping or MOQ 1–2','truck'],['small_orders','Small orders','package'],['private_label','Private label','sparkles'],['direct_shipping','Direct shipping','map-pin'],['verified','Verified','badge-check'],['maker','Factories only','factory']];
 const PLATS=['1688','Alibaba','AliExpress','Made-in-China','DHgate','Global Sources'];
+/* The marketplaces searched by default: where manufacturers sell. AliExpress and DHgate shops resell and are off. */
+const SEARCHED=['1688','Alibaba','Made-in-China'];
 /* ---------------- helpers ---------------- */
 /* Listing text comes from other websites, so everything printed goes through esc(). */
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
@@ -80,7 +83,8 @@ function learn(){const add=(k,s)=>{if(s&&!S.sup.has(k))S.sup.set(k,s)};
 /* The same company on the same marketplace. A listing without a company name stands for itself. */
 const companyOf=s=>s.supplier_name?(s.marketplace+' '+s.supplier_name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''):s.key;
 const RANK={same:0,similar:1,different:2};
-const realPrice=s=>s.price_check?null:s.price_usd_min;
+/* A token price, or one far below what other sellers of the same product ask, is not a price to count on. */
+const realPrice=s=>s.price_check||s.price_low?null:s.price_usd_min;
 const shown=s=>s.match==='same'||s.match==='similar';
 /* One card per supplier: its best group decides where it stands. The listing shown is the one that comes first in the chosen order. */
 function cards(list){const m=new Map();list.forEach(s=>{const k=companyOf(s);m.set(k,[...(m.get(k)||[]),s])});
@@ -124,7 +128,7 @@ V.home=()=>`<div class="dash fade">
   <div class="drop" data-act="pick" id="drop" role="button" tabindex="0"><div class="th">${ic('image-up',30)}</div><div class="grow"><h3>Add a product photo</h3><div class="s">Drop it here or tap to browse</div></div><div class="ib o">${ic('arrow-up',20,2.4)}</div></div>
   <form class="linkin" id="linkform" novalidate><span>${ic('link',18)}</span><input id="imglink" type="url" inputmode="url" autocomplete="off" placeholder="Paste a product or image link" aria-label="Product or image link"><button class="ib s o" aria-label="Search with this link">${ic('arrow-right',18,2.4)}</button></form>
   ${brandField('brandhome')}
-  <div class="r wrap mk"><span class="s">Searches</span>${PLATS.filter(x=>x!=='Global Sources').map(x=>pill(x)).join('')}</div></div>
+  <div class="r wrap mk"><span class="s">Searches</span>${SEARCHED.map(x=>pill(x)).join('')}</div></div>
  <div class="im scene" style="${bg('hero')}"><span></span><div class="bar gd"><div><h3>Try it with a sample</h3><span style="font-size:13px;opacity:.8">Runs a real search</span></div><button class="ib o" data-sample="bag" aria-label="Run a sample search">${ic('play',18)}</button></div></div>
  ${homeCards()}
  ${samples()}
@@ -135,7 +139,7 @@ const roleText=s=>ROLE[roleOf(s)]?.[0];
 const typePill=s=>ROLE[roleOf(s)]?pill(...ROLE[roleOf(s)]):'';
 const dropPill=s=>s.dropshipping?pill('Dropshipping','o','truck'):'';
 /* A token price such as ¥0.10: shown as listed, but marked. */
-const checkPill=s=>s.price_check?pill('Check price','p'):'';
+const checkPill=s=>s.price_check?pill('Check price','p'):s.price_low?pill('Below usual price','p'):'';
 const cmpText=k=>S.cmp.has(k)?ic('check',14,2.6)+'Selected':ic('plus',14,2.6)+'Compare';
 const cmpPill=s=>`<button class="pill g cp ${S.cmp.has(s.key)?'sel':''}" data-cmp="${esc(s.key)}" aria-pressed="${S.cmp.has(s.key)}" aria-label="Compare ${nameOf(s)}">${cmpText(s.key)}</button>`;
 const card=({s,all},i,r)=>{const has=k=>all.some(x=>x.key===k),low=s.key===r.cheapest_key,best=has(r.best_key),more=all.length-1;return `<div class="sc" data-sup="${esc(s.key)}" data-match="${s.match||''}" style="animation-delay:${Math.min(i,12)*.05}s">
@@ -147,7 +151,7 @@ const card=({s,all},i,r)=>{const has=k=>all.some(x=>x.key===k),low=s.key===r.che
 /* Someone who sells one or two pieces can supply single customer orders, also when the listing does not say dropshipping. */
 const single=s=>s.dropshipping===true||(s.moq!=null&&s.moq<=2);
 const pass=(s,f)=>f==='moq1'?s.moq===1:f==='dropshipping'?single(s):f==='maker'?isMaker(s):s[f]===true;
-/* Missing prices and MOQs sort last, and so do token prices. 'first' is the default: MOQ 1, then dropshipping, then small orders. */
+/* Missing prices and MOQs sort last, and so do token prices. 'first' is the default: same product, factories before resellers, then MOQ 1, dropshipping and small orders. */
 const SORT={first:byOrder,price:(a,b)=>up(realPrice(a),realPrice(b)),moq:(a,b)=>up(a.moq,b.moq),match:()=>0};
 const up=(a,b)=>a===b||(a==null&&b==null)?0:a==null?1:b==null?-1:a-b;
 const inList=s=>S.moqList==='all'||(S.moqList==='small')===single(s);
@@ -169,6 +173,8 @@ function groups(r){const l=filtered(),none=`<div class="card" style="text-align:
  return `${same.length?head('Same product',count(same.length),load+cmpBtn())+grid(same):''}
  ${near.length?head('Very similar',near.length,same.length?'':load+cmpBtn())+grid(near):''}
  ${rest.length&&!same.length&&!near.length&&!S.less?head('Less similar: same type of product, other designs',rest.length,cmpBtn())+grid(rest):rest.length?`<button class="btn w more" data-act="less" aria-expanded="${open}">${open?'Hide':'Show'} ${rest.length} less similar ${rest.length===1?'result':'results'}${ic('chevron-down',18)}</button>${open?grid(rest):''}`:''}`}
+/* What sellers of the same product usually ask, so one listing's price can be read against the others. */
+const bandNote=r=>{const b=r.price_band;if(!b?.markets)return '';return `<div class="card note pb2"><div class="th o">${ic('badge-dollar-sign',22)}</div><p class="grow"><b>Usual listed price for ${b.of==='same'?'the same product':'very similar products'}: ${b.markets.map(m=>`${esc(m.marketplace)} ${money(m.low)}–${money(m.high)}`).join(' · ')}</b> (middle half of ${b.markets.map(m=>`${m.sellers} ${esc(m.marketplace)}`).join(' and ')} sellers). These are the prices sellers publish. The price for your quantity, size and colour is the one in the seller's written quote, and “Ask price” asks for it.${r.results.some(s=>s.price_low)?' Listings far below the usual price on their marketplace are marked “Below usual price”.':''}</p></div>`};
 /* Two lists, as buyers use them: suppliers for single customer orders, and the best ones for larger quantities.
    A listing whose MOQ is not known yet stays in the second list until its page is opened. */
 function moqLists(r){const base=listed(r),n=f=>cards(base.filter(f)).length,small=n(single),large=n(s=>!single(s));
@@ -201,7 +207,7 @@ function europeView(r){const e=r.europe,q=r.search;
  ${head('Manufacturers in Europe',e.factories.length)}<div class="grid">${e.factories.map(euCard).join('')}</div>`}
 /* ---------------- web ---------------- */
 /* Companies found on websites, directories and brand pages. Each one comes with the page that shows it. */
-const WTYPE={brand_owner:['Brand owner','k','badge-check'],licensee:['Brand licensee','k','badge-check'],manufacturer:['Manufacturer','o','factory'],authorized_distributor:['Authorized distributor','k','badge-check'],stock_wholesaler:['Branded stock wholesaler','k','package'],wholesaler:['Wholesaler','g','package'],directory:['Directory listing','g','link'],retailer:['Shop','g','package']};
+const WTYPE={brand_owner:['Brand owner','k','badge-check'],licensee:['Brand licensee','k','badge-check'],manufacturer:['Manufacturer','o','factory'],authorized_distributor:['Authorized distributor','k','badge-check'],stock_wholesaler:['Branded stock wholesaler','k','package'],luxury_dropshipper:['Luxury B2B & dropshipping','k','truck'],personal_shopper:['Personal shopper','g','user'],wholesaler:['Wholesaler','g','package'],directory:['Directory listing','g','link'],retailer:['Shop','g','package']};
 const WMATCH={same_product:'Same product',same_brand:'Same brand',same_type:'Same kind of product'};
 const webRow=(c,i)=>{const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return ''}},go=(u,t,ico='external-link')=>link(u)?`<a class="pill bgp" href="${link(u)}" target="_blank" rel="noopener noreferrer">${ic(ico,14)}${t}</a>`:'';
  return `<article class="card wb" style="animation-delay:${Math.min(i,12)*.04}s"><div class="r sp wrap"><div class="grow" style="min-width:0"><h3>${esc(c.name)}</h3><span class="s">${esc(c.country||'Country not specified')}${c.website?' · '+esc(host(c.website)):''}</span></div><div class="r wrap" style="gap:6px">${pill(...WTYPE[c.type])}${pill(WMATCH[c.match],c.match==='same_product'?'o':'g')}</div></div>
@@ -220,10 +226,23 @@ function webView(r){const w=r.web,q=r.search,brand=q.attributes?.is_branded&&q.a
  if(!w)return note('link','<b>The wider web was not searched for this product yet.</b> Searches made from now on include it. Search again to see the suppliers found on websites and directories.',q.image_url?again:'');
  if(!w.ok)return note('triangle-alert',`<b>${esc(w.reason)}.</b> The marketplace results are not affected. Search again in a few minutes.`,q.image_url?again:'');
  if(!w.companies.length)return note('link',`<b>No supplier for “${esc(w.query)}” came back from websites and directories.</b> The marketplace results are in the other tabs.`);
- const genuine=w.companies.filter(c=>['brand_owner','licensee','manufacturer','authorized_distributor','stock_wholesaler','wholesaler'].includes(c.type)).length,stock=w.companies.filter(c=>c.type==='stock_wholesaler').length;
+ const genuine=w.companies.filter(c=>['brand_owner','licensee','manufacturer','authorized_distributor','stock_wholesaler','luxury_dropshipper','wholesaler'].includes(c.type)).length,stock=w.companies.filter(c=>c.type==='stock_wholesaler').length;
  return `${note('link',`<b>${w.companies.length} ${w.companies.length===1?'company':'companies'} found on company websites, directories and brand pages${genuine?`, ${genuine} of them ${brand?'the brand, its distributors or wholesalers':'manufacturers or wholesalers'}`:''}.</b> Each one comes with the page that shows it: open “Proof page” to check before you buy.${brand?` For genuine ${esc(brand)} goods, buy from the brand, its authorized distributors${stock?` or the ${stock} branded stock ${stock===1?'wholesaler':'wholesalers'} below, who say on their own pages that they sell original stock to businesses`:''}. They usually sell to registered companies.`:''}`)}
+ ${brand&&w.luxury?luxGuide(brand,w.companies):''}
  ${brand&&w.stock?brandChecks(brand):''}
  ${head('Suppliers on the web',w.companies.length)}<div class="wbl">${w.companies.map(webRow).join('')}</div>`}
+/* How genuine luxury reaches resellers, from research on concierge and sourcing services. Each channel names how many companies of that kind the search found. */
+const luxGuide=(b,list)=>{const n=t=>list.filter(c=>t.includes(c.type)).length,k=(t,x)=>n(t)?` <b>${n(t)} below.</b>`:x?` ${x}`:'';
+ return `<div class="card chk"><h3>Where genuine ${esc(b)} comes from</h3><p class="s">${esc(b)} makes its goods in its own and contracted workshops and sells them only through its boutiques, chosen stockists and distributors. It does not sell through factories or marketplaces, so a “factory price” for genuine ${esc(b)} does not exist. Luxury concierge and sourcing services use these channels:</p><ol>
+ <li><b>The brand's wholesale account.</b> For a registered shop the brand accepts as a stockist; the brand chooses who.${k(['brand_owner','authorized_distributor'])}</li>
+ <li><b>Stock houses and distributors.</b> Current and past-season stock and overstock lots sold to businesses, mostly in Italy.${k(['stock_wholesaler'])}</li>
+ <li><b>Luxury B2B and dropshipping platforms.</b> They supply online shops from European boutique and warehouse stock, piece by piece: the closest to dropshipping genuine luxury.${k(['luxury_dropshipper'])}</li>
+ <li><b>Personal shoppers and concierge services.</b> They buy at the brand's boutiques through their client advisors, at retail price plus a fee: for rare pieces, not for margin.${k(['personal_shopper'])}</li></ol>
+ <p class="s">Prices from these channels are close to the brand's own, rarely far below. An offer far below them is a warning sign.</p></div>`};
+/* A luxury brand on the marketplaces: what looks like it there is not from the brand's channels, so it is kept out of the way until asked for. */
+const luxNote=r=>{const a=r.search.attributes,n=r.web?.ok?r.web.companies.filter(c=>c.type!=='retailer'&&c.type!=='directory').length:0;
+ return note('badge-check',`<b>${esc(a.brand)} does not sell through 1688, Alibaba or Made-in-China.</b> The ${count(cards(listed(r)).length)} there that look like this item are not ${esc(a.brand)}'s own channels, so they are hidden. ${n?`For original ${esc(a.brand)}, open Websites & distributors: ${n} ${n===1?'company':'companies'} with the page that shows what they sell.`:'For original goods, use Websites & distributors.'}`,`<div class="r wrap">${n?`<button class="btn sm" data-region="web">${ic('link',16)}Genuine channels</button>`:''}<button class="btn o sm" data-act="showlux">Show look-alikes</button></div>`)};
+const lux=r=>{const a=r.search.attributes||{};return Boolean(a.is_branded&&a.brand&&isLuxury(a.brand))};
 /* For a known brand: the marketplace sellers are not checked, so point to the brand's channels and stock wholesalers. */
 const genuineNote=r=>{const a=r.search.attributes||{};if(!(a.is_branded&&a.brand&&r.web?.stock))return '';const n=r.web.ok?r.web.companies.filter(c=>['brand_owner','authorized_distributor','stock_wholesaler'].includes(c.type)).length:0;
  return note('badge-check',`<b>Looking for genuine ${esc(a.brand)}? Open Websites & distributors.</b> Marketplace sellers below are not checked by ${esc(a.brand)} or by this app, and well-known brands are often copied on marketplaces. ${n?`${n} ${n===1?'company':'companies'} there ${n===1?'is':'are'} the brand or ${n===1?'a wholesaler':'wholesalers'} who say they sell original ${esc(a.brand)} stock to businesses, each with its page.`:'That tab lists the brand\'s own channels when they are public.'}`,`<button class="btn sm" data-region="web">${ic('link',16)}Genuine stock sources</button>`)};
@@ -242,7 +261,7 @@ V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div cl
   ${about.length?`<div class="card at"><div class="lbl">Detected</div><div class="r wrap" style="gap:6px">${about.map(x=>`<span class="pill" style="background:var(--bg)">${esc(x)}</span>`).join('')}</div></div>`:''}
  </div><div style="display:flex;flex-direction:column;gap:14px;min-width:0">
   ${regionTabs(r,close)}
-  ${S.region==='europe'?europeView(r):S.region==='web'?webView(r):`
+  ${S.region==='europe'?europeView(r):S.region==='web'?webView(r):lux(r)&&!S.showLux?luxNote(r):`
   ${genuineNote(r)}
   ${a.is_branded?`<div class="card pe note"><div class="th o">${ic('badge-check',22)}</div><p class="grow">${r.compared&&n&&!r.counts.same
    ?`<b>${a.brand?esc(a.brand):'This'} is a brand, and its exact design was not found.</b> Brands often have designs made only for them, which factories do not offer to others. The closest designs are below.${maker?' Suppliers with a private label option may make a similar one for you.':''}`
@@ -251,11 +270,11 @@ V.results=()=>{if(S.err)return `<div class="fade"><div class="card note"><div cl
   ${!r.notice&&notes.length?note('triangle-alert',notes.map(esc).join(' '),q.image_url?again:''):''}
   ${r.compared&&n&&!r.counts.same?note('scan-search',r.counts.similar?'<b>No identical product found. These are the closest alternatives.</b> A tighter crop can help when the photo shows more than the product.':`<b>No identical product found.</b> Nothing very similar came back either.${r.results.some(s=>!shown(s))?' Below are the closest listings, mostly the same type of product in other designs: check each one before you contact the seller.':''} Try a tighter crop or a clearer photo.`,q.image_url?`<button class="btn sm" data-act="recrop">${ic('crop',16)}Adjust crop</button>`:''):''}
   ${leadCard(r)}
-  ${n?moqLists(r):''}
+  ${n?bandNote(r)+moqLists(r):''}
   ${n?`<div class="filters">${['All',...PLATS.filter(p=>r.results.some(s=>s.marketplace===p))].map(x=>`<button class="pill ${S.plat===x?'sel':''}" data-plat="${x}" aria-pressed="${S.plat===x}">${x}</button>`).join('')}
    ${FLAGS.map(([f,t,i])=>`<button class="pill ${S.flags.has(f)?'sel':''}" data-flag="${f}" aria-pressed="${S.flags.has(f)}">${ic(i,14)}${t}</button>`).join('')}
    <button class="pill ${S.dropFirst?'o':'p'}" data-act="dropfirst" aria-pressed="${S.dropFirst}">${ic('arrow-up',14,2.4)}Dropshipping first</button>
-   <select class="sel" id="sort" aria-label="Sort"><option value="first">MOQ 1 first</option><option value="price">Lowest price</option><option value="moq">Lowest MOQ</option><option value="match">Best match</option></select></div>
+   <select class="sel" id="sort" aria-label="Sort"><option value="first">Factories first</option><option value="price">Lowest price</option><option value="moq">Lowest MOQ</option><option value="match">Best match</option></select></div>
   ${cats.length>1?`<div class="filters" aria-label="Category">${['All',...cats].map(c=>`<button class="pill ${S.cat===c?'sel':''}" data-cat="${esc(c)}" aria-pressed="${S.cat===c}">${c==='All'?'All categories':esc(c)}</button>`).join('')}</div>`:''}
   ${groups(r)}
   <h3 style="padding:10px 4px 0">Keep looking on the marketplaces</h3>`:''}
@@ -342,8 +361,9 @@ function openSup(key){const s=S.sup.get(key);if(!s)return toast('These details a
  ${busy?'<div class="stp on ld"><i></i>Loading MOQ, price steps and photos from 1688</div>':''}
  <div class="card dk"><div class="r sp" style="margin-bottom:6px"><span class="lbl">Listed price</span>${roleText(s)?pill(roleText(s),'d2'):''}</div>
   <div class="price pb">${price(s)}</div>${s.price_eur_min!=null?`<div class="s">≈ ${range(s.price_eur_min,s.price_eur_max,'EUR')}</div>`:''}
-  ${s.price_check?'<div class="s">Far below similar listings, so it may be a placeholder. Ask the supplier for the real price.</div>':''}
-  ${(s.price_tiers||[]).map(t=>`<div class="tier"><span>${t.min_quantity.toLocaleString('en-US')}+ ${unit}</span>${money(t.price,s.currency||'')}</div>`).join('')}</div>
+  ${s.price_check?'<div class="s">Far below similar listings, so it may be a placeholder. Ask the supplier for the real price.</div>':s.price_low?`<div class="s">Far below what other sellers of this product on ${esc(s.marketplace)} ask. A price this low is often for the cheapest option or a very large quantity, so ask for a written quote before you count on it.</div>`:''}
+  ${(s.price_tiers||[]).map(t=>`<div class="tier"><span>${t.min_quantity.toLocaleString('en-US')}+ ${unit}</span>${money(t.price,s.currency||'')}</div>`).join('')}
+  ${s.price_min!=null?`<div class="s">${s.price_max>s.price_min?'The low end of a range is usually for the largest quantity or the cheapest size or colour. ':''}This is the price the seller publishes. It is final only in the seller's written quote: “Ask price” asks for it.</div>`:''}</div>
  ${delivCard(s,busy)}
  <dl class="card facts">${facts.map(([l,v])=>`<div><dt>${l}</dt><dd>${v==null||v===''?NS:v}</dd></div>`).join('')}</dl>
  ${others.length?`<div class="grp oth"><div class="lbl">More listings from this supplier</div>${others.slice(0,8).map(x=>`<button class="li" data-sup="${esc(x.key)}">${thumb(x)}<div class="grow"><b class="el">${titleOf(x)}</b><small class="el">${MATCH[x.match]} · ${moqText(x)}</small></div><div class="price sm">${usd(x)}</div></button>`).join('')}</div>`:''}
@@ -371,7 +391,7 @@ function closeSup(){$('#sheet').dataset.key='';document.documentElement.classLis
 /* Which listings are opened by themselves: the factory leads, then factories with the closest designs. One per company. */
 const toOpen=r=>[...new Set([...(r.leads||[]).map(x=>x.key),...cards(r.results.filter(shown)).map(x=>x.s).sort((a,b)=>RANK[a.match]-RANK[b.match]||isMaker(b)-isMaker(a)||byOrder(a,b)).map(s=>s.key)])];
 /* A brand typed for genuine stock opens on the Web tab; a brand only seen in the photo keeps the marketplaces first, with a note. */
-function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.region=r.search.attributes?.brand_given&&r.web?.ok&&r.web.companies.length?'web':'china';S.moqList=(r.compared?r.results.filter(shown):r.results).some(single)?'small':'all';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
+function openResult(r){S.res=keep(r);S.err=null;S.plat='All';S.region=(r.search.attributes?.brand_given||lux(r))&&r.web?.ok&&r.web.companies.length?'web':'china';S.showLux=false;S.moqList=(r.compared?r.results.filter(shown):r.results).some(single)?'small':'all';S.cat='All';S.flags.clear();S.dropFirst=false;S.less=false;S.cmp.clear();S.sort='first';go('results')}
 /* The four steps follow the server: each one completes when that stage has really finished. */
 const STAGES=['read','detect','search','compare'],STEPS=['Reading the photo','Detecting the product','Searching marketplaces','Comparing with your photo'];
 /* input is a photo (Blob) or { link } to a picture. cropped: the person already cut it down to the product. */
@@ -413,7 +433,7 @@ async function toggleSave(key){const s=S.sup.get(key),had=S.saved.get(key);if(!s
  catch(e){had?S.saved.set(key,had):S.saved.delete(key);paint();oops(e)}}
 async function draft(type){const s=S.sup.get(S.chat),mine=S,chat=S.chat;if(!s||S.busy)return;if(type==='custom'&&!S.text.trim())return toast('Write your message first','message-circle');
  S.busy=true;render();
- try{const text=await api.draft({supplier:{product_title:s.product_title,moq:s.moq},type,language:S.lang,text:S.text,product:s.searched_for?.name});if(S.chat===chat)S.text=text}catch(e){oops(e)}
+ try{const text=await api.draft({supplier:{product_title:s.product_title,moq:s.moq,listing_url:s.listing_url,price_min:s.price_min,price_max:s.price_max,currency:s.currency,moq_unit:s.moq_unit},type,language:S.lang,text:S.text,product:s.searched_for?.name});if(S.chat===chat)S.text=text}catch(e){oops(e)}
  if(S!==mine)return;S.busy=false;if(S.view==='messages'){render();$('#msg')?.focus()}}
 const copy=t=>navigator.clipboard?navigator.clipboard.writeText(t).then(()=>true,()=>false):Promise.resolve(false);
 async function sendVia(how){const chat=S.chat,s=S.sup.get(chat),body=S.text.trim();if(!body)return toast('Write your message first','message-circle');
@@ -453,7 +473,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-
  if(d.act==='close')return closeSup();if(d.act==='chats'){S.chat=null;return render()}if(d.act==='logout')return logout();if(d.act==='account')return openAccount();if(d.act==='testmail')return testMail();
  if(d.act==='pick')return $('#file').click();if(d.act==='retry')return search(...S.retry);
  if(d.act==='crop')return setCrop(!photoBox.area);if(d.act==='find')return findPhoto();if(d.act==='recrop')return storedPhoto().then(b=>b&&openPhoto(b,true));if(d.act==='again')return storedPhoto().then(b=>b&&search(b));
- if(d.act==='compare')return openCompare();if(d.act==='less'){S.less=!S.less;return render(true)}
+ if(d.act==='compare')return openCompare();if(d.act==='less'){S.less=!S.less;return render(true)}if(d.act==='showlux'){S.showLux=true;return render(true)}
  if(d.act==='moq')return loadDetails(inOrder(cards(filtered().filter(shown))).sort((a,b)=>RANK[a.s.match]-RANK[b.s.match]).flatMap(x=>unopened(x.s)&&!S.tried.has(x.s.key)?[x.s.key]:[]).slice(0,8));
 if(d.act==='dropfirst'){S.dropFirst=!S.dropFirst;return render()}
  if(d.act==='clear'){S.flags.clear();S.plat='All';S.cat='All';S.moqList='all';return render()}if(d.act==='lang'){S.lang=S.lang==='en'?'zh':'en';return render()}

@@ -7,11 +7,12 @@ import { identify } from './vision.js'
 import { compare } from './visual.js'
 import { findEarlier, VERSION } from './cache.js'
 import { normalise } from './normalise.js'
-import { arrange, candidates, companyOf, highlights, leads } from './rank.js'
+import { arrange, candidates, companyOf, highlights, leads, markPrices } from './rank.js'
 import { searchLinks } from './links.js'
 import { activeProviders } from '../providers/index.js'
 import { europeCost, europeFactories, europeReady } from '../providers/apify-europages.js'
-import { findOnWeb } from './websearch.js'
+import { findOnWeb, WEB_VERSION } from './websearch.js'
+import { RETAIL } from '../../src/shared/role.js'
 import { BULKY } from '../../src/shared/landed.js'
 
 /** A photo source that has not answered after this time gets help from the next one for that marketplace. */
@@ -31,14 +32,19 @@ const NOTICES = {
 /** How the results page estimates the price delivered to the buyer's country (see src/shared/landed.js). */
 const shippingRules = () => { const s = settings(); return { country: s.shipTo, rate_usd_kg: s.shipRateUsdKg, min_kg: s.shipMinKg, vat: s.importVat, cny_usd: s.cnyUsd, usd_eur: s.usdEur } }
 
+/** Reseller marketplaces (AliExpress, DHgate) that are switched off. Searches stored before that are shown without them. */
+const offMarketplaces = () => new Set(RETAIL.filter((m) => !activeProviders().some((p) => p.marketplace === m)))
+
 /** Everything the results page needs, for a new search and for one reopened from history. */
-async function payload(db, search, suppliers, extra = {}) {
+async function payload(db, search, stored, extra = {}) {
   const [row] = await withPhotoLinks(db, [search])
   const { status, ...rest } = row
+  const off = offMarketplaces()
+  const suppliers = markPrices(stored.filter((s) => !off.has(s.marketplace)))
   return {
-    search: rest, results: suppliers, ...highlights(suppliers), links: searchLinks(search),
+    search: rest, results: suppliers, ...highlights(suppliers), links: searchLinks(search).filter((l) => !off.has(l.marketplace)),
     source: status.source, notice: status.notice ? { code: status.notice, message: NOTICES[status.notice] } : null,
-    sources: status.sources || [], leads: status.leads || [], europe: status.europe || null, web: status.web || null, shipping: shippingRules(), unrelated: status.unrelated || 0, compared: status.version >= 2 && !['ai_credit', 'unchecked'].includes(status.notice), ...extra,
+    sources: (status.sources || []).filter((x) => !off.has(x.marketplace)), leads: status.leads || [], europe: status.europe || null, web: status.web || null, shipping: shippingRules(), unrelated: status.unrelated || 0, compared: status.version >= 2 && !['ai_credit', 'unchecked'].includes(status.notice), ...extra,
   }
 }
 
@@ -145,12 +151,23 @@ async function searchWeb(db, product, spent) {
   if (!settings().webSearches) return null
   try {
     await useBudget(db, 'provider_calls')
-    const { companies, query, stock } = await findOnWeb(product, spent)
-    return { ok: true, query, companies, stock }
+    const { companies, query, stock, luxury } = await findOnWeb(product, spent)
+    return { ok: true, query, companies, stock, luxury }
   } catch (err) {
     console.error('web search:', err.message)
     return { ok: false, companies: [], code: err.code || 'failed', reason: `The web search ${err.message}` }
   }
+}
+
+/**
+ * A stored search whose Web tab comes from an older version of the web search gets a new one, so the same photo
+ * does not have to be searched on the marketplaces again. Only the Web tab changes.
+ */
+async function refreshWeb(db, row, spent) {
+  if (!settings().webSearches || (row.status?.web_version || 1) >= WEB_VERSION) return
+  const web = await searchWeb(db, row, spent)
+  if (!web?.ok) return
+  must(await db.from('sourcelens_searches').update({ status: { ...row.status, web, web_version: WEB_VERSION } }).eq('id', row.id).select('id'))
 }
 
 /** How many other products of this owner each of these suppliers was already the same match for. */
@@ -178,8 +195,11 @@ export async function runSearch(request, { db, user, main }, emit) {
   const image = await readImage(request, spent)
   const earlier = await findEarlier(db, image.hash, image.source, image.brand)
   if (earlier.full) {
+    emit('read', { image: image.source?.image })
+    emit('detect', { product_name: earlier.full.product_name, category: earlier.full.category })
+    await refreshWeb(db, earlier.full, spent)
     await addCost(db, spent)
-    for (const stage of STAGES) emit(stage)
+    for (const stage of STAGES.slice(2)) emit(stage)
     return { ...(await openSearch(db, earlier.full.id)), cached: true, usage: await usageToday(db, main) }
   }
 
@@ -248,7 +268,7 @@ export async function runSearch(request, { db, user, main }, emit) {
     const status = {
       version: VERSION, source: suppliers.length ? 'live' : 'fallback', notice, sources: reports, unrelated,
       collected: found.length, compared: check.checked, counts: marks.counts, cropped: Boolean(cut || image.cropped),
-      leads: check.checked ? leads(suppliers, product.attributes, earlier_matches) : [], earlier_matches: Object.fromEntries(earlier_matches), europe, web,
+      leads: check.checked ? leads(suppliers, product.attributes, earlier_matches) : [], earlier_matches: Object.fromEntries(earlier_matches), europe, web, web_version: WEB_VERSION,
       cost: spent, seconds: Math.round((Date.now() - started) / 100) / 10,
     }
     const search = must(await db.from('sourcelens_searches').insert({

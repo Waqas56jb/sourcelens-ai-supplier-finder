@@ -90,7 +90,48 @@ export function arrange(list, search = null) {
   const prices = suppliers.map((s) => s.price_usd_min).filter((p) => p !== null).sort((a, b) => a - b)
   const median = prices[Math.floor(prices.length / 2)]
   for (const s of suppliers) s.price_check = prices.length >= 8 && s.price_usd_min !== null && s.price_usd_min < median * 0.05
-  return suppliers.sort(byOrder)
+  return markPrices(suppliers).sort(byOrder)
+}
+
+const real = (s) => s.price_usd_min !== null && !s.price_check
+const middle = (sorted, at) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * at))]
+
+/**
+ * What sellers of the same product usually ask, per marketplace: 1688 sells inside China and is cheaper than Alibaba,
+ * so each is measured against itself. A listing far below its own group (under 40% of the middle price of at least
+ * four sellers of the same product, or of the very similar ones, on that marketplace) is marked price_low: such a
+ * price is often a starting price for the cheapest option or a huge quantity, and the quote comes out much higher.
+ * It stays in the list but never counts as the lowest price. Runs again when an older search is opened.
+ */
+export function markPrices(suppliers) {
+  const bands = new Map()
+  for (const match of ['same', 'similar']) for (const b of bandsOf(suppliers, match)) bands.set(`${b.marketplace} ${match}`, b)
+  for (const s of suppliers) {
+    const b = bands.get(`${s.marketplace} ${s.match}`)
+    s.price_low = Boolean(b && b.sellers >= 4 && real(s) && s.price_usd_min < b.median * 0.4)
+  }
+  return suppliers
+}
+
+/** One band per marketplace with at least three sellers of this match group: the middle half of their lowest listed prices. */
+function bandsOf(suppliers, match) {
+  const by = new Map()
+  for (const s of suppliers) {
+    if (s.match !== match || !real(s)) continue
+    const m = by.get(s.marketplace) || new Map()
+    if (!m.has(companyOf(s))) m.set(companyOf(s), s.price_usd_min)
+    by.set(s.marketplace, m)
+  }
+  return [...by].map(([marketplace, m]) => {
+    const p = [...m.values()].sort((a, b) => a - b)
+    return { marketplace, low: middle(p, 0.25), median: middle(p, 0.5), high: middle(p, 0.75), sellers: p.length }
+  }).filter((b) => b.sellers >= 3).sort((a, b) => b.sellers - a.sellers)
+}
+
+/** The usual listed prices for the results page: of the same product when three sellers on one marketplace list it, else of the very similar ones. */
+export function priceBand(suppliers) {
+  const same = bandsOf(suppliers, 'same'), list = same.length ? same : bandsOf(suppliers, 'similar')
+  return list.length ? { of: same.length ? 'same' : 'similar', markets: list } : null
 }
 
 /** The same company on the same marketplace. A listing without a company name stands for itself. */
@@ -102,11 +143,11 @@ export function highlights(suppliers) {
   const of = (match) => suppliers.filter((s) => s.match === match)
   const same = of('same'), similar = of('similar')
   const pool = same.length ? same : similar.length ? similar : suppliers
-  const priced = pool.filter((s) => s.price_usd_min !== null && !s.price_check)
+  const priced = pool.filter((s) => real(s) && !s.price_low)
   const cheapest = priced.reduce((m, s) => (!m || s.price_usd_min < m.price_usd_min ? s : m), null)
   const best = pool.reduce((m, s) => (!m || (s.match_score ?? 0) > (m.match_score ?? 0) ? s : m), null)
   return {
-    cheapest_key: cheapest?.key || null, best_key: best?.match_score != null ? best.key : null, lowest_price: cheapest?.price_usd_min ?? null,
+    price_band: priceBand(suppliers), cheapest_key: cheapest?.key || null, best_key: best?.match_score != null ? best.key : null, lowest_price: cheapest?.price_usd_min ?? null,
     counts: { same: same.length, similar: similar.length, different: of('different').length, same_suppliers: companies(same), shown_suppliers: companies([...same, ...similar]) },
   }
 }

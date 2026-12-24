@@ -4,6 +4,13 @@ import { addCost, useBudget } from '../../server/lib/db.js'
 import { toChinese } from '../../server/lib/vision.js'
 import { TEMPLATES } from '../../server/lib/templates.js'
 
+/** The listed price as the supplier shows it, e.g. "USD 10–30 per piece", or '' when the listing has none. */
+const listedPrice = (s) => {
+  const lo = Number(s?.price_min), hi = Number(s?.price_max), cur = str(s?.currency, 3)
+  if (!(lo > 0) || !cur) return ''
+  return `${cur} ${lo}${hi > lo ? `–${hi}` : ''} per ${str(s.moq_unit, 20) || 'piece'}`
+}
+
 /**
  * POST /api/message/draft { supplier, type: price|moq|sample|custom, language: en|zh, text?, product?, quantity? }
  * Returns { text }. Nothing is sent to the supplier.
@@ -23,6 +30,8 @@ export const POST = ownerRoute(async (request, { db }) => {
     text = template({
       product: str(body.product, 160) || str(body.supplier?.product_title, 160) || 'the product in your listing',
       quantity: asked > 0 ? asked : Math.max(100, moq),
+      link: /^https:\/\//.test(body.supplier?.listing_url || '') ? str(body.supplier.listing_url, 300) : '',
+      listed: listedPrice(body.supplier),
     })
   }
   // A message the owner already wrote in Chinese is left alone. Templates can contain a Chinese product title and still need translating.

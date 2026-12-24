@@ -2,8 +2,8 @@
 
 // Words in a company name that stand for trade, not production.
 const TRADE_NAME = /贸易|商贸|电子商务|商行|供应链|服饰店|服装店|经营部|网店|进出口|\btrad(?:e|ing)\b|import|export|e-?commerce|supply chain/i
-// Shops on these marketplaces sell finished goods.
-const RETAIL = ['AliExpress', 'DHgate']
+// Shops on these marketplaces sell finished goods. They are not searched unless DATA_PROVIDERS switches them on.
+export const RETAIL = ['AliExpress', 'DHgate']
 
 /**
  * 'checked': the marketplace inspected the factory. 'listed': the company is registered there as a factory, which

@@ -30,7 +30,7 @@ export function settings() {
     visionKeyName,
     visionKey: text(visionKeyName),
     apifyToken: text('APIFY_TOKEN'),
-    dataProviders: text('DATA_PROVIDERS', 'apify-1688,apify-1688-alt,apify-alibaba,apify-aliexpress,apify-made-in-china,apify-dhgate').split(',').map((s) => s.trim()).filter(Boolean),
+    dataProviders: text('DATA_PROVIDERS', 'apify-1688,apify-1688-alt,apify-alibaba,apify-made-in-china').split(',').map((s) => s.trim()).filter(Boolean),
     maxImageResults: Math.max(1, Math.min(60, number('MAX_IMAGE_RESULTS', 60))),
     maxKeywordResults: Math.max(1, Math.min(60, number('MAX_KEYWORD_RESULTS', 10))),
     // Country for AliExpress prices and availability, two letters.

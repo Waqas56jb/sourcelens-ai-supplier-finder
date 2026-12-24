@@ -15,7 +15,7 @@ export const PRODUCTS=[
  {id:'speaker',short:'Speaker',name:'Bookshelf speaker',cat:'Electronics',attrs:['2-way','Bluetooth','MDF cabinet','Matte black'],conf:90,base:11.5,suf:'Electronics Co.'}];
 export const STEMS=['Hualin','Jinyu','Baiyun Star','Xinhe','Mingda','Oulan','Deshun','Yifeng','Kaituo'];
 export const CITIES=['Guangzhou, Guangdong','Yiwu, Zhejiang','Shenzhen, Guangdong','Dongguan, Guangdong','Quanzhou, Fujian','Ningbo, Zhejiang','Foshan, Guangdong','Wenzhou, Zhejiang','Xiamen, Fujian'];
-export const PLATS=['1688','Alibaba','Made-in-China','1688','AliExpress','Alibaba','1688','Alibaba','Made-in-China'];
+export const PLATS=['1688','Alibaba','Made-in-China','1688','Made-in-China','Alibaba','1688','Alibaba','Made-in-China'];
 export const PEOPLE=['Ms. Lin','Mr. Chen','Ms. Wang','Mr. Zhao','Ms. Liu','Mr. Huang','Ms. Zhou','Mr. Wu','Ms. Xu'];
 export const MOQ=[100,50,200,300,100,500,200,50,300];
 export const suppliers=p=>STEMS.map((st,i)=>{const city=CITIES[i],slug=st.toLowerCase().replace(/ /g,'')+'-'+p.id,lo=p.base*(1+i*.07);
